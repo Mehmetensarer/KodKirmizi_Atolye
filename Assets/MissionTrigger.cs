@@ -4,66 +4,95 @@ using TMPro;
 
 public class MissionTrigger : MonoBehaviour
 {
-    [Header("G�rev Ayarlar�")]
-    public int requiredBoxCount = 6;
+    [Header("Görev Ayarları")]
+    public int totalRequiredBarrels = 3;
+    public int explosionThreshold = 2; // 2 kutu bırakıldıktan sonra kapıdan çıkınca patlar
 
-    [Header("Aray�z (UI)")]
+    [Header("Arayüz (UI)")]
     public TextMeshProUGUI statusText;
 
-    [Header("Patlama ve Yang�n Referanslar�")]
-    public GameObject fireObject;
-    public AudioSource explosionAudio;
+    [Header("Patlama ve Yangın")]
+    public GameObject fireObject;                  // 2. odadaki ateş objesi (FireHazard)
+    public AudioSource explosionAudioSource;       // Ani ve yüksek patlama sesi
 
     private HashSet<int> collectedBarrels = new HashSet<int>();
-    private bool isMissionCompleted = false;
+    private bool readyForExplosion = false;
+    private bool isExploded = false;
 
     private void Start()
     {
         UpdateUI();
+
+        // Oyun başında ateş kapalı olsun
+        if (fireObject != null)
+        {
+            fireObject.SetActive(false);
+        }
     }
 
     private void OnTriggerEnter(Collider other)
     {
-        if (other.CompareTag("MissionBox") && !isMissionCompleted)
+        // Sepete bırakılan kutunun tespiti
+        if (other.CompareTag("MissionBox"))
         {
-            int instanceId = other.gameObject.GetInstanceID();
+            int id = other.gameObject.GetInstanceID();
 
-            if (!collectedBarrels.Contains(instanceId))
+            if (!collectedBarrels.Contains(id))
             {
-                collectedBarrels.Add(instanceId);
+                collectedBarrels.Add(id);
                 UpdateUI();
 
-                if (collectedBarrels.Count >= requiredBoxCount)
+                // İstenen eşik miktarına (2 kutu) ulaşıldığında kapıdan çıkışı beklemeye al
+                if (collectedBarrels.Count == explosionThreshold)
                 {
-                    isMissionCompleted = true;
+                    readyForExplosion = true;
                     if (statusText != null)
                     {
-                        statusText.text = "<color=red>TEHL�KE! PATLAMA OLU�TU!</color>";
+                        statusText.text = "Son kutuyu almak için diğer odaya dönün!";
                     }
-                    StartMissionSequence();
                 }
             }
         }
     }
 
-    void UpdateUI()
+    // Kapı eşiğindeki DoorwayTrigger üzerinden çağrılır
+    public void TriggerExplosionOnExit()
     {
-        if (statusText != null)
+        if (readyForExplosion && !isExploded)
         {
-            statusText.text = $"Ta��nan Varil: {collectedBarrels.Count} / {requiredBoxCount}";
+            isExploded = true;
+
+            // 1. Ani ve yüksek patlama sesini çal
+            if (explosionAudioSource != null)
+            {
+                explosionAudioSource.Play();
+            }
+
+            // 2. Yangın objesini aç ve arka plan alev sesini başlat
+            if (fireObject != null)
+            {
+                fireObject.SetActive(true);
+
+                AudioSource fireLoopAudio = fireObject.GetComponent<AudioSource>();
+                if (fireLoopAudio != null)
+                {
+                    fireLoopAudio.Play();
+                }
+            }
+
+            // 3. UI durum yazısını acil durum uyarısına çevir
+            if (statusText != null)
+            {
+                statusText.text = "<color=red>DİKKAT! ATÖLYEDE PATLAMA ÇIKTI!</color>\nYangın tüpünü bulun!";
+            }
         }
     }
 
-    void StartMissionSequence()
+    private void UpdateUI()
     {
-        if (fireObject != null)
+        if (statusText != null && !readyForExplosion)
         {
-            fireObject.SetActive(true);
-        }
-
-        if (explosionAudio != null)
-        {
-            explosionAudio.Play();
+            statusText.text = $"Taşınan Kutu: {collectedBarrels.Count} / {totalRequiredBarrels}";
         }
     }
 }
