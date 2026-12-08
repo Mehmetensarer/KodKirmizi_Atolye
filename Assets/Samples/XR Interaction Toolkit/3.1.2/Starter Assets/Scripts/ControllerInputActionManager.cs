@@ -384,6 +384,8 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets
 
         protected void OnEnable()
         {
+            ForceDisableAnchorManipulation();
+
             if (m_RayInteractor != null && m_NearFarInteractor != null)
             {
                 Debug.LogWarning("Both Ray Interactor and Near-Far Interactor are assigned. Only one should be assigned, not both. Clearing Ray Interactor.", this);
@@ -412,6 +414,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets
         protected void Start()
         {
             m_StartCalled = true;
+            ForceDisableAnchorManipulation();
 
             // Ensure the enabled state of locomotion and turn actions are properly set up.
             // Called in Start so it is done after the InputActionManager enables all input actions earlier in OnEnable.
@@ -467,6 +470,21 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets
             SetEnabled(m_SnapTurn, !m_SmoothMotionEnabled && !m_SmoothTurnEnabled);
         }
 
+        void ForceDisableAnchorManipulation()
+        {
+            if (m_RayInteractor != null)
+            {
+                m_RayInteractor.manipulateAttachTransform = false;
+            }
+
+            if (m_NearFarInteractor != null &&
+                m_NearFarInteractor.interactionAttachController is InteractionAttachController attachController &&
+                attachController != null)
+            {
+                attachController.useManipulationInput = false;
+            }
+        }
+
         void DisableTeleportActions()
         {
             DisableAction(m_TeleportMode);
@@ -475,9 +493,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets
 
         void DisableMoveAndTurnActions()
         {
-            DisableAction(m_Move);
-            DisableAction(m_Turn);
-            DisableAction(m_SnapTurn);
+            // Elde hangi malzeme olursa olsun sol joystickle yürüme ve sağ joystickle etrafa bakma açık kalır
         }
 
         void DisableAllLocomotionActions()
