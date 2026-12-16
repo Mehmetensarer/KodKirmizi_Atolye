@@ -7,6 +7,8 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Comfort;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Jump;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 using TMPro;
@@ -69,10 +71,10 @@ public class ISGGameManager : MonoBehaviour
     public AudioClip confirmAudioClip;
 
     [Header("VR Hareket ve Başlık (HUD) Ayarları")]
-    [Tooltip("Oyuncu yürüme hızı (Varsayılan 2.5'in 2 katından fazla: 5.5)")]
-    public float playerMoveSpeed = 5.5f;
+    [Tooltip("Oyuncu yürüme hızı (1.5x hızlandırılmış değer: 5.7)")]
+    public float playerMoveSpeed = 5.7f;
 
-    [Tooltip("İşaretliyse VR kameranın alt kısmında durum yazılarını gösteren takipçi bilgi ekranı oluşturur.")]
+    [Tooltip("İşaretliyse VR kameranın üst kısmında durum yazılarını gösteren takipçi bilgi ekranı oluşturur.")]
     public bool enableVrHeadsetHud = true;
 
     [Header("Durum Takibi (Salt Okunur)")]
@@ -83,14 +85,50 @@ public class ISGGameManager : MonoBehaviour
     [SerializeField] private bool isGameOver = false;
     [SerializeField] private bool isMissionComplete = false;
 
+    public bool IsEvacuationActive =>
+        isGroundFireActive ||
+        isPhase2Active ||
+        (groundFloorFire != null && groundFloorFire.gameObject.activeInHierarchy && !groundFloorFire.IsExtinguished);
     public bool IsPhase2Active => isPhase2Active;
     public bool IsWorkerRescued => isWorkerRescued;
     public bool IsUsbCollected => isUsbCollected;
     public bool IsGameOver => isGameOver;
     public bool IsMissionComplete => isMissionComplete;
     public float CurrentHealth => currentHealth;
-    public bool IsUpperFireExtinguished => upperFloorFire == null || upperFloorFire.IsExtinguished;
+    public bool IsUpperFireExtinguished => AreAllUpperFiresExtinguished;
     public bool IsOfficeFireExtinguished => officeDoorFire == null || officeDoorFire.IsExtinguished;
+
+    public bool AreAllUpperFiresExtinguished
+    {
+        get
+        {
+            GetUpperFiresProgress(out int ext, out int tot);
+            return tot == 0 || ext >= tot;
+        }
+    }
+
+    public void GetUpperFiresProgress(out int extinguishedCount, out int totalCount)
+    {
+        extinguishedCount = 0;
+        totalCount = 0;
+
+        if (upperPathFires != null)
+        {
+            for (int i = 0; i < upperPathFires.Length; i++)
+            {
+                ExtinguishableFire f = upperPathFires[i];
+                if (f == null) continue;
+                totalCount++;
+                if (f.IsExtinguished) extinguishedCount++;
+            }
+        }
+
+        if (upperFloorFire != null)
+        {
+            totalCount++;
+            if (upperFloorFire.IsExtinguished) extinguishedCount++;
+        }
+    }
 
     private TextMeshPro vrHudText;
     private GameObject endResultPanel;
@@ -112,6 +150,24 @@ public class ISGGameManager : MonoBehaviour
     private int lastHealthShownInHud = 100;
     private bool hasReboundAudioForTrackedHead = false;
     private static bool audioChangeCallbackActive = false;
+    private static bool IsStandaloneMobileVr => Application.isMobilePlatform && !Application.isEditor;
+
+    private const string PrefKeyBestEvacTime = "KK_BestEvacTimeSeconds";
+    private const string PrefKeyBestIsgScore = "KK_BestIsgScore";
+
+    private bool smoothTurnComfortActive = false;
+    private bool isSystemPaused = false;
+    private bool prevLeftYForRestart = false;
+    private float vrTurnToggleHoldTimer = 0f;
+    private bool vrTurnToggleConsumed = false;
+    private bool recordsEvaluatedThisRun = false;
+    private bool isNewBestTimeThisRun = false;
+    private bool isNewBestScoreThisRun = false;
+    private float savedBestEvacTime = -1f;
+    private int savedBestIsgScore = 0;
+    private readonly RaycastHit[] courtyardRayBuffer = new RaycastHit[16];
+    private readonly List<FactoryWorkerNpc> ambientWorkers = new List<FactoryWorkerNpc>();
+    public IReadOnlyList<FactoryWorkerNpc> GetAmbientWorkers() => ambientWorkers;
 
     // Hasar Vinyeti, Haptic ve Kalp Atışı
     private Renderer vignetteRenderer;
@@ -176,6 +232,7 @@ public class ISGGameManager : MonoBehaviour
         }
         Instance = this;
 
+        ConfigureQuestStandalonePerformance();
         requireUpperFireExtinguishedForRescue = true;
         currentHealth = maxHealth;
         FixLegacyEventSystemConflict();
@@ -183,6 +240,35 @@ public class ISGGameManager : MonoBehaviour
         ApplyBoardTextAndWhiteTone();
         EnsureVrExtinguisherSetup();
         EnsurePhase2FiresAndExitSetup();
+    }
+
+    private void ConfigureQuestStandalonePerformance()
+    {
+        if (!IsStandaloneMobileVr) return;
+
+        QualitySettings.vSyncCount = 0;
+        Application.targetFrameRate = 72;
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+
+        try
+        {
+            List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
+            SubsystemManager.GetInstances(displays);
+            for (int i = 0; i < displays.Count; i++)
+            {
+                XRDisplaySubsystem disp = displays[i];
+                if (disp == null) continue;
+                PropertyInfo fovProp = disp.GetType().GetProperty("foveatedRenderingLevel", BindingFlags.Instance | BindingFlags.Public);
+                if (fovProp != null && fovProp.CanWrite && fovProp.PropertyType == typeof(float))
+                {
+                    fovProp.SetValue(disp, 0.5f);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[ISGGameManager] Foveated rendering ayarlanırken uyarı: " + ex.Message);
+        }
     }
 
     private void OnEnable()
@@ -214,6 +300,16 @@ public class ISGGameManager : MonoBehaviour
     /// </summary>
     public void ForceRebindVrAudioOutput()
     {
+        if (IsStandaloneMobileVr)
+        {
+            if (!isSystemPaused)
+            {
+                AudioListener.pause = false;
+                AudioListener.volume = 1.0f;
+            }
+            return;
+        }
+
         audioChangeCallbackActive = true;
         try
         {
@@ -275,18 +371,31 @@ public class ISGGameManager : MonoBehaviour
     /// </summary>
     public void ConfigureVrLocomotion()
     {
+        if (playerMoveSpeed < 5.5f)
+            playerMoveSpeed = 5.7f;
+
         foreach (var moveProvider in FindObjectsOfType<ContinuousMoveProvider>(true))
         {
             moveProvider.moveSpeed = playerMoveSpeed;
         }
 
+        foreach (var jumpProvider in FindObjectsOfType<JumpProvider>(true))
+        {
+            jumpProvider.unlimitedInAirJumps = false;
+            jumpProvider.inAirJumpCount = 0;
+        }
+
         foreach (var snapTurn in FindObjectsOfType<SnapTurnProvider>(true))
         {
+            snapTurn.turnAmount = 30f;
+            snapTurn.debounceTime = 0.32f;
             snapTurn.enableTurnAround = false;
+            snapTurn.enabled = true;
         }
 
         foreach (var contTurn in FindObjectsOfType<ContinuousTurnProvider>(true))
         {
+            contTurn.turnSpeed = 50f;
             contTurn.enableTurnAround = false;
         }
 
@@ -298,11 +407,72 @@ public class ISGGameManager : MonoBehaviour
 
         foreach (var legacySnap in FindObjectsOfType<UnityEngine.XR.Interaction.Toolkit.SnapTurnProviderBase>(true))
         {
+            legacySnap.turnAmount = 30f;
+            legacySnap.debounceTime = 0.32f;
             legacySnap.enableTurnAround = false;
         }
 #pragma warning restore CS0618
 
         DisableThumbstickAnchorControl();
+        ApplyVrComfortSettings();
+    }
+
+    public void ApplyVrComfortSettings()
+    {
+        BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        foreach (MonoBehaviour mb in FindObjectsOfType<MonoBehaviour>(true))
+        {
+            if (mb == null) continue;
+            if (!mb.GetType().Name.Contains("ControllerInputActionManager"))
+                continue;
+
+            Type t = mb.GetType();
+            PropertyInfo prop = t.GetProperty("smoothTurnEnabled", flags);
+            if (prop != null && prop.PropertyType == typeof(bool) && prop.CanWrite)
+            {
+                prop.SetValue(mb, smoothTurnComfortActive);
+            }
+            else
+            {
+                FieldInfo field = t.GetField("m_SmoothTurnEnabled", flags);
+                if (field != null && field.FieldType == typeof(bool))
+                    field.SetValue(mb, smoothTurnComfortActive);
+            }
+        }
+
+        foreach (TunnelingVignetteController vignette in FindObjectsOfType<TunnelingVignetteController>(true))
+        {
+            if (vignette == null) continue;
+            vignette.gameObject.SetActive(true);
+            vignette.enabled = true;
+
+            if (vignette.defaultParameters != null)
+            {
+                vignette.defaultParameters.apertureSize = 0.80f;
+                vignette.defaultParameters.featheringEffect = 0.38f;
+                vignette.defaultParameters.easeInTime = 0.20f;
+                vignette.defaultParameters.easeOutTime = 0.25f;
+            }
+
+            if (vignette.locomotionVignetteProviders != null)
+            {
+                for (int i = 0; i < vignette.locomotionVignetteProviders.Count; i++)
+                {
+                    if (vignette.locomotionVignetteProviders[i] != null)
+                        vignette.locomotionVignetteProviders[i].overrideDefaultParameters = false;
+                }
+            }
+        }
+    }
+
+    public void ToggleTurnComfortMode()
+    {
+        smoothTurnComfortActive = !smoothTurnComfortActive;
+        ApplyVrComfortSettings();
+        RefreshMissionHud(smoothTurnComfortActive
+            ? "Dönüş modu: Yavaş Pürüzsüz Dönüş (50°/sn)"
+            : "Dönüş modu: Konforlu 30° Kademeli Dönüş");
     }
 
     public void DisableThumbstickAnchorControl()
@@ -417,23 +587,36 @@ public class ISGGameManager : MonoBehaviour
         }
 
         SetupSpectatorCameraForPcMonitor();
+        ConfigureVrLocomotion();
         SetupFeedbackAudioSources();
         SetupDamageVignetteOverlay();
         SetupControlsBoardAtStart();
         SetupStartFloatingGuideAndArrows();
+        SpawnAmbientFactoryWorkers();
+        SetupFactoryFunFeatures();
 
-        // Quest Link açıldığında Unity ses çıkışını Oculus Virtual Audio Device'a zorla bağla
-        ForceRebindVrAudioOutput();
-        Invoke(nameof(ForceRebindVrAudioOutput), 1.5f);
-        Invoke(nameof(ForceRebindVrAudioOutput), 4.0f);
+        // Quest Link açıldığında Windows'ta Unity ses çıkışını Oculus Virtual Audio Device'a bağla
+        if (!IsStandaloneMobileVr)
+        {
+            ForceRebindVrAudioOutput();
+            Invoke(nameof(ForceRebindVrAudioOutput), 1.5f);
+            Invoke(nameof(ForceRebindVrAudioOutput), 4.0f);
+        }
 
         RefreshMissionHud();
     }
 
     private void Update()
     {
+        if (isSystemPaused) return;
+
         CheckRestartInput();
         CheckVrAudioRebindTriggers();
+
+        if (Keyboard.current != null && Keyboard.current.cKey.wasPressedThisFrame)
+        {
+            ToggleTurnComfortMode();
+        }
 
         if (!isGameOver && !isMissionComplete)
         {
@@ -479,21 +662,21 @@ public class ISGGameManager : MonoBehaviour
         if (isPhase2Active && isWorkerRescued && isUsbCollected && !isGameOver && !isMissionComplete && Camera.main != null)
         {
             Vector3 camPos = Camera.main.transform.position;
-            RaycastHit[] hits = Physics.RaycastAll(camPos, Vector3.down, 6.0f, ~0, QueryTriggerInteraction.Ignore);
+            int hitCount = Physics.RaycastNonAlloc(camPos, Vector3.down, courtyardRayBuffer, 6.0f, ~0, QueryTriggerInteraction.Ignore);
             float closestDist = float.MaxValue;
             GameObject closestFloor = null;
-            for (int i = 0; i < hits.Length; i++)
+            for (int i = 0; i < hitCount; i++)
             {
-                Collider col = hits[i].collider;
+                Collider col = courtyardRayBuffer[i].collider;
                 if (col == null) continue;
                 if (col.CompareTag("Player") || col.GetComponentInParent<CharacterController>() != null) continue;
                 string colName = col.name.ToLowerInvariant();
                 if (colName.Contains("camera") || colName.Contains("xr origin") || colName.Contains("player") || colName.Contains("hand") || colName.Contains("controller"))
                     continue;
 
-                if (hits[i].distance < closestDist)
+                if (courtyardRayBuffer[i].distance < closestDist)
                 {
-                    closestDist = hits[i].distance;
+                    closestDist = courtyardRayBuffer[i].distance;
                     closestFloor = col.gameObject;
                 }
             }
@@ -516,11 +699,14 @@ public class ISGGameManager : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (IsStandaloneMobileVr) return;
         SyncSpectatorCamera(false);
     }
 
     private void CheckVrAudioRebindTriggers()
     {
+        if (IsStandaloneMobileVr) return;
+
         UnityEngine.XR.InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
         bool headActive = head.isValid &&
             ((head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.userPresence, out bool present) && present) ||
@@ -545,6 +731,13 @@ public class ISGGameManager : MonoBehaviour
 
     private void SetupSpectatorCameraForPcMonitor()
     {
+        if (IsStandaloneMobileVr)
+        {
+            GameObject existingMob = GameObject.Find("PC_Izleyici_Kamerasi");
+            if (existingMob != null) existingMob.SetActive(false);
+            return;
+        }
+
         Camera mainCam = Camera.main;
         if (mainCam == null) return;
 
@@ -580,6 +773,8 @@ public class ISGGameManager : MonoBehaviour
 
     private void SyncSpectatorCamera(bool snapImmediate)
     {
+        if (IsStandaloneMobileVr) return;
+
         Camera mainCam = Camera.main;
         if (mainCam == null) return;
 
@@ -678,8 +873,32 @@ public class ISGGameManager : MonoBehaviour
         }
     }
 
+    private void OnApplicationPause(bool pauseStatus)
+    {
+        if (!IsStandaloneMobileVr) return;
+        UpdateSystemPauseState(pauseStatus);
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (!IsStandaloneMobileVr) return;
+        UpdateSystemPauseState(!hasFocus);
+    }
+
+    private void UpdateSystemPauseState(bool paused)
+    {
+        if (isSystemPaused == paused) return;
+        isSystemPaused = paused;
+        Time.timeScale = paused ? 0f : 1f;
+        AudioListener.pause = paused;
+    }
+
     public void RestartSimulation()
     {
+        isSystemPaused = false;
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        FoamSprayer.ResetStaticRuntimeState();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
@@ -691,23 +910,63 @@ public class ISGGameManager : MonoBehaviour
             return;
         }
 
+        UnityEngine.XR.InputDevice rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        UnityEngine.XR.InputDevice leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+
+        bool rightA = rightHand.isValid && rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool aVal) && aVal;
+        bool rightB = rightHand.isValid && rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool bVal) && bVal;
+        bool leftX = leftHand.isValid && leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool xVal) && xVal;
+        bool leftY = leftHand.isValid && leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool yVal) && yVal;
+
+        // Oyunun her aşamasında Sol Y tuşuna basıldığında anında baştan başlat
+        if (Time.timeSinceLevelLoad > 0.75f && leftY && !prevLeftYForRestart)
+        {
+            prevLeftYForRestart = leftY;
+            SendHapticBoth(0.45f, 0.12f);
+            RestartSimulation();
+            return;
+        }
+        prevLeftYForRestart = leftY;
+
         if ((isGameOver || isMissionComplete) && (Time.time - endPanelShownTime > 0.8f))
         {
-            UnityEngine.XR.InputDevice rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            UnityEngine.XR.InputDevice leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-            bool rightB = rightHand.isValid && rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool bVal) && bVal;
-            bool leftXY = leftHand.isValid &&
-                ((leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool xVal) && xVal) ||
-                 (leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool yVal) && yVal));
-            if (rightB || leftXY)
+            if (rightB || leftX)
             {
                 RestartSimulation();
+                return;
+            }
+        }
+
+        if (!isGameOver && !isMissionComplete)
+        {
+            // Kablosuz VR dönüş konfor modu değiştirme: Sol X + Sağ A 1.5 saniye basılı tut
+            if (leftX && rightA)
+            {
+                if (!vrTurnToggleConsumed)
+                {
+                    vrTurnToggleHoldTimer += Time.unscaledDeltaTime;
+                    if (vrTurnToggleHoldTimer >= 1.5f)
+                    {
+                        vrTurnToggleConsumed = true;
+                        ToggleTurnComfortMode();
+                        SendHapticBoth(0.35f, 0.10f);
+                    }
+                }
+            }
+            else
+            {
+                vrTurnToggleHoldTimer = 0f;
+                vrTurnToggleConsumed = false;
             }
         }
     }
 
     private void OnDestroy()
     {
+        isSystemPaused = false;
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+
         if (Instance == this)
             Instance = null;
 
@@ -923,8 +1182,8 @@ public class ISGGameManager : MonoBehaviour
         Transform existing = cam.transform.Find("VR_Gozluk_Durum_Yazisi");
         if (existing != null)
         {
-            existing.localPosition = new Vector3(0f, -0.19f, 1.15f);
-            existing.localRotation = Quaternion.Euler(4f, 0f, 0f);
+            existing.localPosition = new Vector3(0f, 0.25f, 1.28f);
+            existing.localRotation = Quaternion.Euler(-8f, 0f, 0f);
             vrHudText = existing.GetComponent<TextMeshPro>();
             MakeTmpAlwaysVisible(vrHudText);
             return;
@@ -932,15 +1191,15 @@ public class ISGGameManager : MonoBehaviour
 
         GameObject hudGO = new GameObject("VR_Gozluk_Durum_Yazisi");
         hudGO.transform.SetParent(cam.transform, false);
-        hudGO.transform.localPosition = new Vector3(0f, -0.19f, 1.15f);
-        hudGO.transform.localRotation = Quaternion.Euler(4f, 0f, 0f);
+        hudGO.transform.localPosition = new Vector3(0f, 0.25f, 1.28f);
+        hudGO.transform.localRotation = Quaternion.Euler(-8f, 0f, 0f);
 
         GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
         bg.name = "Gorev_HUD_ArkaPlan";
         Destroy(bg.GetComponent<Collider>());
         bg.transform.SetParent(hudGO.transform, false);
         bg.transform.localPosition = new Vector3(0f, 0f, 0.015f);
-        bg.transform.localScale = new Vector3(1.22f, 0.42f, 1f);
+        bg.transform.localScale = new Vector3(1.12f, 0.30f, 1f);
 
         Renderer r = bg.GetComponent<Renderer>();
         if (r != null)
@@ -949,9 +1208,9 @@ public class ISGGameManager : MonoBehaviour
         }
 
         vrHudText = hudGO.AddComponent<TextMeshPro>();
-        vrHudText.rectTransform.sizeDelta = new Vector2(1.14f, 0.34f);
+        vrHudText.rectTransform.sizeDelta = new Vector2(1.06f, 0.25f);
         vrHudText.alignment = TextAlignmentOptions.Center;
-        vrHudText.fontSize = 0.29f;
+        vrHudText.fontSize = 0.27f;
         vrHudText.enableWordWrapping = true;
         vrHudText.color = Color.white;
         vrHudText.outlineWidth = 0.2f;
@@ -969,10 +1228,10 @@ public class ISGGameManager : MonoBehaviour
 
     private void SetupHudHealthAndExtinguishBars(Transform hudParent)
     {
-        // 1) Can Barı (HUD üst kısmında)
+        // 1) Can Barı (HUD üst iç kenarında)
         GameObject hpRoot = new GameObject("Can_Bar_Root");
         hpRoot.transform.SetParent(hudParent, false);
-        hpRoot.transform.localPosition = new Vector3(0f, 0.185f, -0.004f);
+        hpRoot.transform.localPosition = new Vector3(0f, 0.132f, -0.004f);
 
         GameObject hpBg = GameObject.CreatePrimitive(PrimitiveType.Quad);
         hpBg.name = "Can_Bar_Arka";
@@ -1000,10 +1259,10 @@ public class ISGGameManager : MonoBehaviour
             healthBarFillRenderer.sharedMaterial = CreateUnlitMaterial(new Color(0.28f, 0.92f, 0.45f, 1f), true, true);
         }
 
-        // 2) Yangın Söndürme İlerleme Çubuğu (HUD üstünde, sıkarken açılır)
+        // 2) Yangın Söndürme İlerleme Çubuğu (HUD hemen altında, sıkarken açılır)
         extinguishBarRoot = new GameObject("Sondurme_Bar_Root");
         extinguishBarRoot.transform.SetParent(hudParent, false);
-        extinguishBarRoot.transform.localPosition = new Vector3(0f, 0.255f, -0.005f);
+        extinguishBarRoot.transform.localPosition = new Vector3(0f, -0.185f, -0.005f);
 
         GameObject extBg = GameObject.CreatePrimitive(PrimitiveType.Quad);
         extBg.name = "Sondurme_Bar_Arka";
@@ -1108,29 +1367,7 @@ public class ISGGameManager : MonoBehaviour
 
     private static Material CreateUnlitMaterial(Color color, bool transparent, bool alwaysOnTop = false)
     {
-        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Unlit/Color");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-
-        Material mat = new Material(sh);
-        mat.color = color;
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-
-        if (transparent)
-        {
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.renderQueue = alwaysOnTop ? 3999 : 3000;
-        }
-        if (alwaysOnTop && mat.HasProperty("_ZTest"))
-        {
-            mat.SetFloat("_ZTest", (float)CompareFunction.Always);
-        }
-        return mat;
+        return RuntimeShaderProvider.CreateUnlitMaterial(color, transparent, alwaysOnTop);
     }
 
     private void EnsureEmergencyStrobesAndDirectionSigns()
@@ -1197,10 +1434,20 @@ public class ISGGameManager : MonoBehaviour
             emergencyStrobeGroup.SetActive(active);
     }
 
+    private void TriggerAmbientWorkersEvacuation()
+    {
+        for (int i = 0; i < ambientWorkers.Count; i++)
+        {
+            if (ambientWorkers[i] != null)
+                ambientWorkers[i].StartEvacuation();
+        }
+    }
+
     public void SetMissionStage_GroundFire()
     {
         if (isGameOver || isMissionComplete || isPhase2Active) return;
         isGroundFireActive = true;
+        TriggerAmbientWorkersEvacuation();
         SetEmergencyStrobesActive(true);
         RefreshMissionHud("");
     }
@@ -1228,29 +1475,50 @@ public class ISGGameManager : MonoBehaviour
 
         if (isPhase2Active)
         {
-            sb.AppendLine("<b>Aktif Görevler</b>");
-
-            if (isWorkerRescued)
-                sb.AppendLine("<color=#4CFF88>Üst kat mutfaktaki çalışan kurtarıldı</color>");
-            else if (IsUpperFireExtinguished)
-                sb.AppendLine("<color=#4CFF88>Mutfak yangını söndü, şimdi çalışanın yanına gidip kurtar</color>");
+            if (!AreAllUpperFiresExtinguished)
+            {
+                GetUpperFiresProgress(out int ext, out int tot);
+                sb.AppendLine($"<b>Adım 4:</b> Üst kattaki sıvı/yağ yangınlarını söndür ({ext} / {tot})");
+                sb.AppendLine("<color=#FFD54F>3 yangın da sönmeden çalışan kurtarılamaz</color>");
+            }
+            else if (!isWorkerRescued)
+            {
+                sb.AppendLine("<color=#4CFF88><b>Adım 5:</b> Üst kat temiz! Mahsur kalan çalışanı kurtar</color>");
+            }
+            else if (!IsOfficeFireExtinguished)
+            {
+                sb.AppendLine("<b>Adım 6:</b> Alt kat ofis kapısı elektrik yangınını söndür");
+            }
+            else if (!isUsbCollected)
+            {
+                sb.AppendLine("<color=#4CFF88><b>Adım 7:</b> Ofis masasındaki Flash Diski al</color>");
+            }
             else
-                sb.AppendLine("Üst kat mutfakta kızgın yağ/sıvı yangını var, söndürüp çalışanı kurtar");
-
-            if (isUsbCollected)
-                sb.AppendLine("<color=#4CFF88>Kritik Flash Disk alındı</color>");
-            else if (IsOfficeFireExtinguished)
-                sb.AppendLine("<color=#4CFF88>Ofis kapısı yangını söndü, şimdi ofisteki Flash Diski al</color>");
-            else
-                sb.AppendLine("Alt kat ofis kapısında elektrik panosu yangını var, söndürüp Flash Diski al");
-
-            if (isWorkerRescued && isUsbCollected)
-                sb.AppendLine("<color=#FFD54F>Ana çıkış kapısından dış bahçeye çık</color>");
+            {
+                sb.AppendLine("<color=#FFD54F><b>Adım 8:</b> Ana çıkış kapısından dış bahçeye çık</color>");
+            }
         }
         else if (isGroundFireActive)
         {
-            sb.AppendLine("<b>Aktif Görev</b>");
-            sb.AppendLine("<color=#FF6B6B>Atölyede ahşap ve karton malzemeler tutuştu (katı madde yangını). Tüp etiketine bakıp uygun tüple dibine sık.</color>");
+            sb.AppendLine("<b>Adım 3:</b> Atölyede katı madde yangını çıktı");
+            sb.AppendLine("<color=#FF6B6B>Uygun tüpü al ve alevin dibine sık</color>");
+        }
+        else if (MissionTrigger.ActiveInstance != null)
+        {
+            int cnt = MissionTrigger.ActiveInstance.CollectedCount;
+            int tot = MissionTrigger.ActiveInstance.totalRequiredBarrels;
+            if (MissionTrigger.ActiveInstance.IsReadyForExplosion)
+            {
+                sb.AppendLine("<color=#FFD54F><b>Adım 2:</b> 3. kutu için diğer odaya geç</color>");
+            }
+            else if (MissionTrigger.IsHoldingMissionBox)
+            {
+                sb.AppendLine($"<color=#4FC3F7><b>Adım 1:</b> Elindeki kutuyu mavi kutuya götür ({cnt} / {tot})</color>");
+            }
+            else
+            {
+                sb.AppendLine($"<b>Adım 1:</b> Depodaki kutuyu al, mavi kutuya taşı ({cnt} / {tot})");
+            }
         }
 
         if (!string.IsNullOrEmpty(activeHudBanner))
@@ -1282,6 +1550,7 @@ public class ISGGameManager : MonoBehaviour
     {
         if (isPhase2Active) return;
         isPhase2Active = true;
+        TriggerAmbientWorkersEvacuation();
 
         if (indoorSmokeEffect != null)
             indoorSmokeEffect.SetActive(true);
@@ -1308,29 +1577,37 @@ public class ISGGameManager : MonoBehaviour
         }
 
         SetEmergencyStrobesActive(true);
-        RefreshMissionHud("<color=orange>İki yeni yangın çıktı: Üst katta yağ/sıvı yangını, alt kat ofiste elektrik yangını. Önce hangisine gideceğine karar ver ve uygun tüpü kullan.</color>");
+        RefreshMissionHud("<color=orange>Üst katta 3 sıvı/yağ yangını çıktı! Önce hepsini söndür, sonra çalışanı kurtar.</color>");
     }
 
     private void OnUpperPathFireExtinguished(ExtinguishableFire fire)
     {
         if (isGameOver || isMissionComplete || isWorkerRescued) return;
-        RefreshMissionHud("<color=#4CFF88>Koridor yangını söndürüldü.</color>");
+        NotifyUpperFireExtinguishedProgress();
     }
 
     private void OnUpperFireExtinguished(ExtinguishableFire fire)
     {
         if (isGameOver || isMissionComplete) return;
-
         if (!isWorkerRescued)
-            RefreshMissionHud("<color=#4CFF88>Mutfak yangını söndürüldü, şimdi çalışanın yanına gidip kurtar.</color>");
+            NotifyUpperFireExtinguishedProgress();
         else
             RefreshMissionHud("<color=#4CFF88>Mutfak yangını söndürüldü.</color>");
+    }
+
+    private void NotifyUpperFireExtinguishedProgress()
+    {
+        GetUpperFiresProgress(out int ext, out int tot);
+        if (AreAllUpperFiresExtinguished)
+            RefreshMissionHud("<color=#4CFF88>Üst kattaki 3 yangın da söndü! Şimdi çalışanı kurtar.</color>");
+        else
+            RefreshMissionHud($"<color=#4CFF88>Yangın söndü ({ext} / {tot}). Kalan üst kat yangınını söndür.</color>");
     }
 
     private void OnOfficeFireExtinguished(ExtinguishableFire fire)
     {
         if (isGameOver || isMissionComplete) return;
-        RefreshMissionHud("<color=#4CFF88>Ofis kapısı elektrik yangını söndürüldü.</color>");
+        RefreshMissionHud("<color=#4CFF88>Ofis kapısı elektrik yangını söndü! Şimdi Flash Diski al.</color>");
     }
 
     public void TryRescueWorker()
@@ -1340,9 +1617,10 @@ public class ISGGameManager : MonoBehaviour
         if (!isPhase2Active)
             StartPhase2_SmokeAndRescue();
 
-        if (requireUpperFireExtinguishedForRescue && upperFloorFire != null && !upperFloorFire.IsExtinguished)
+        if (requireUpperFireExtinguishedForRescue && !AreAllUpperFiresExtinguished)
         {
-            RefreshMissionHud("<color=yellow>Önce mutfaktaki sıvı ve yağ yangınını uygun tüple dibinden söndür.</color>");
+            GetUpperFiresProgress(out int ext, out int tot);
+            RefreshMissionHud($"<color=yellow>Önce üst kattaki tüm yangınları söndür ({ext} / {tot}).</color>");
             return;
         }
 
@@ -1355,8 +1633,8 @@ public class ISGGameManager : MonoBehaviour
 
         bool needOfficeFire = officeDoorFire != null && !officeDoorFire.IsExtinguished;
         string banner = needOfficeFire
-            ? "<color=#4CFF88>Çalışan kurtarıldı.</color> Şimdi ofis kapısındaki elektrik yangını için uygun tüpü alıp Flash Diski al."
-            : "<color=#4CFF88>Çalışan kurtarıldı.</color> Şimdi ofisteki Flash Diski al.";
+            ? "<color=#4CFF88>Çalışan kurtarıldı!</color> Şimdi alt kat ofis kapısı elektrik yangınını söndür."
+            : "<color=#4CFF88>Çalışan kurtarıldı!</color> Şimdi ofisteki Flash Diski al.";
         RefreshMissionHud(banner);
     }
 
@@ -1385,6 +1663,46 @@ public class ISGGameManager : MonoBehaviour
         RefreshMissionHud("<color=#4CFF88>Flash Disk alındı.</color> Ana çıkış kapısından dış bahçeye çık.");
     }
 
+    private static string FormatMinutesSeconds(float seconds)
+    {
+        int totalSeconds = Mathf.Max(0, Mathf.FloorToInt(seconds));
+        return $"{totalSeconds / 60:00}:{totalSeconds % 60:00}";
+    }
+
+    private void EvaluateAndSaveRecords(bool isVictory, float elapsedSeconds, int totalIsgScore)
+    {
+        if (recordsEvaluatedThisRun)
+            return;
+
+        recordsEvaluatedThisRun = true;
+        isNewBestTimeThisRun = false;
+        isNewBestScoreThisRun = false;
+
+        savedBestEvacTime = PlayerPrefs.GetFloat(PrefKeyBestEvacTime, -1f);
+        savedBestIsgScore = Mathf.Max(0, PlayerPrefs.GetInt(PrefKeyBestIsgScore, 0));
+
+        bool changed = false;
+
+        if (isVictory && totalIsgScore > savedBestIsgScore)
+        {
+            savedBestIsgScore = totalIsgScore;
+            PlayerPrefs.SetInt(PrefKeyBestIsgScore, savedBestIsgScore);
+            isNewBestScoreThisRun = true;
+            changed = true;
+        }
+
+        if (isVictory && elapsedSeconds > 0.1f && (savedBestEvacTime < 0f || elapsedSeconds < savedBestEvacTime))
+        {
+            savedBestEvacTime = elapsedSeconds;
+            PlayerPrefs.SetFloat(PrefKeyBestEvacTime, savedBestEvacTime);
+            isNewBestTimeThisRun = true;
+            changed = true;
+        }
+
+        if (changed)
+            PlayerPrefs.Save();
+    }
+
     private string BuildScorecardSummary(bool isVictory, string failureReason = null)
     {
         float elapsed = Mathf.Max(0f, Time.time - simulationStartTime);
@@ -1395,6 +1713,8 @@ public class ISGGameManager : MonoBehaviour
         int aimScore = isVictory ? Mathf.Max(0, 30 - highAimWarningCount * 5) : 0;
         int rescueScore = isWorkerRescued ? 30 : 0;
         int totalScore = tubeScore + aimScore + rescueScore;
+
+        EvaluateAndSaveRecords(isVictory, elapsed, totalScore);
 
         string grade;
         if (!isVictory) grade = "Başarısız";
@@ -1411,18 +1731,28 @@ public class ISGGameManager : MonoBehaviour
             ? ""
             : $"\n<size=80%>{failureReason}</size>";
 
+        int baskets = FactoryFunManager.BasketsMadeCount;
+        int basketPts = FactoryFunManager.BasketballScore;
+        int bestBasketPts = FactoryFunManager.BestBasketballScore;
+        int bestBaskets = FactoryFunManager.BestBasketsMadeCount;
+        string timeBadge = isNewBestTimeThisRun ? " <color=#FFD54F>★ YENİ REKOR!</color>" : "";
+        string scoreBadge = isNewBestScoreThisRun ? " <color=#FFD54F>★ YENİ REKOR!</color>" : "";
+        string basketBadge = FactoryFunManager.HasNewBasketRecordThisRun ? " <color=#FFD54F>★ YENİ REKOR!</color>" : "";
+        string bestTimeStr = savedBestEvacTime >= 0f ? FormatMinutesSeconds(savedBestEvacTime) : "--:--";
         int hpPct = Mathf.Clamp(Mathf.CeilToInt((currentHealth / Mathf.Max(1f, maxHealth)) * 100f), 0, 100);
+        string usbText = isUsbCollected ? "<color=#4CFF88>Alındı</color>" : "<color=#FF8A80>Alınmadı</color>";
 
         return
             $"{header}{failLine}\n\n" +
             "<b>İSG Performans Karnesi</b>\n" +
-            $"Kalan Can: <b>%{hpPct}</b>\n" +
-            $"Tahliye Süresi: <b>{mins:00}:{secs:00}</b>\n" +
+            $"Kalan Can: <b>%{hpPct}</b>  |  Tahliye Süresi: <b>{mins:00}:{secs:00}</b>{timeBadge}\n" +
             $"Doğru Tüp Seçimi: <b>{tubeScore} / 40</b> (Hata: {wrongTubePenaltyCount})\n" +
             $"Yangının Dibine Sıkma: <b>{aimScore} / 30</b> (Uyarı: {highAimWarningCount})\n" +
-            $"Önce İnsan Hayatı: <b>{rescueScore} / 30</b>\n" +
-            $"<b>Toplam Puan: {totalScore} / 100 ({grade})</b>\n\n" +
-            "<color=#FFD54F><size=84%>Tekrar başlatmak için R tuşuna veya VR'da B, X ya da Y tuşuna bas</size></color>";
+            $"Önce İnsan Hayatı: <b>{rescueScore} / 30</b>  |  Flash Disk: <b>{usbText}</b>\n" +
+            $"Atılan Basket: <color=#FFB74D><b>{baskets} adet</b> ({basketPts} puan)</color>{basketBadge}\n" +
+            $"<b>Toplam İSG Puanı: {totalScore} / 100 ({grade})</b>{scoreBadge}\n" +
+            $"<color=#4FC3F7><size=86%>Kayıtlı Rekorlar — Süre: <b>{bestTimeStr}</b>  |  İSG: <b>{savedBestIsgScore}/100</b>  |  Basket: <b>{bestBasketPts}p ({bestBaskets} adet)</b></size></color>\n\n" +
+            "<color=#FFD54F><size=84%>Tekrar başlatmak için Y, B, X veya klavye R tuşuna bas</size></color>";
     }
 
     private void Play2DExplosion()
@@ -1655,28 +1985,7 @@ public class ISGGameManager : MonoBehaviour
 
     private static Material CreateUnlitTexturedMaterial(Texture2D tex, Color color, bool alwaysOnTop, int renderQueue)
     {
-        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Unlit/Transparent");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-
-        Material mat = new Material(sh);
-        if (tex != null)
-        {
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
-        }
-        mat.color = color;
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-        if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-        if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-        if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-        if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-        if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-        if (alwaysOnTop && mat.HasProperty("_ZTest"))
-            mat.SetFloat("_ZTest", (float)CompareFunction.Always);
-        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.renderQueue = renderQueue;
-        return mat;
+        return RuntimeShaderProvider.CreateUnlitTexturedMaterial(tex, color, alwaysOnTop, renderQueue);
     }
 
     private void UpdateDamageVignetteAndHeartbeat()
@@ -1819,12 +2128,11 @@ public class ISGGameManager : MonoBehaviour
         tmp.sortingOrder = 5;
         tmp.text =
             "<b><color=#4FC3F7>KONTROL TUŞLARI</color></b>\n" +
-            "<size=76%>Sol Joystick: Yürü  |  Sağ Joystick: Etrafa Bak\n" +
-            "A Tuşu: Zıpla\n" +
-            "B / Grip / X: Tüp veya Kutu Al - Değiştir\n" +
-            "Sağ Tetik: Köpük Sık\n" +
-            "Y Tuşu: Tüpleri Sıfırla\n" +
-            "Oyun Sonu Tekrar: B, X, Y veya Klavye R</size>";
+            "<size=74%>Sol Joystick: Yürü  |  Sağ Joystick: Etrafa Bak\n" +
+            "A Tuşu: Zıpla  |  Sağ Tetik: Köpük Sık\n" +
+            "B / Grip / X: Al - Değiştir - Yere Bırak\n" +
+            "Y Tuşu: Oyunu Baştan Başlat  |  X+A (1.5sn): Dönüş Modu\n" +
+            "Oyun Sonu Tekrar: Y, B, X veya Klavye R</size>";
     }
 
     private void SetupStartFloatingGuideAndArrows()
@@ -1896,13 +2204,319 @@ public class ISGGameManager : MonoBehaviour
             MakeTmpAlwaysVisible(worldGoalText);
         }
 
-        // 3) Kamera üst-önünde zarif pusula oku
+        // 3) Kamera önü zarif pusula oku (daha aşağıda konumlandırılır)
         if (hudCompassArrowGO == null)
         {
             hudCompassArrowGO = Create3DArrowObject("HUD_Pusula_Oku", new Color(0.25f, 0.96f, 0.48f, 1f), out hudCompassArrowRenderer);
             hudCompassArrowGO.transform.SetParent(cam.transform, false);
-            hudCompassArrowGO.transform.localPosition = new Vector3(0f, 0.24f, 1.25f);
+            hudCompassArrowGO.transform.localPosition = new Vector3(0f, 0.06f, 1.25f);
             hudCompassArrowGO.transform.localScale = Vector3.one * 0.085f;
+        }
+    }
+
+    private void SetupFactoryFunFeatures()
+    {
+        try
+        {
+            if (FactoryFunManager.Instance != null)
+            {
+                FactoryFunManager.Instance.EnsureInitialized();
+                return;
+            }
+
+            GameObject funGO = GameObject.Find("Fabrika_Eglence_Sistemi");
+            if (funGO == null)
+            {
+                funGO = new GameObject("Fabrika_Eglence_Sistemi");
+            }
+            FactoryFunManager mgr = funGO.GetComponent<FactoryFunManager>();
+            if (mgr == null)
+            {
+                mgr = funGO.AddComponent<FactoryFunManager>();
+            }
+            mgr.EnsureInitialized();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[ISGGameManager] Eklenti eğlence sistemleri kurulurken uyarı: " + ex.Message);
+        }
+    }
+
+    private void SpawnAmbientFactoryWorkers()
+    {
+        if (GameObject.Find("Fabrika_Gezen_Calisanlar") != null) return;
+
+        GameObject wallCorridor = GameObject.Find("Wall Corridor");
+        if (wallCorridor != null)
+            mainDoorWorldCenter = wallCorridor.transform.TransformPoint(new Vector3(0.05f, 1.5f, 3.0f));
+
+        Vector3 door = mainDoorWorldCenter;
+        Vector3 doorInside = new Vector3(door.x + 2.45f, 0f, door.z);
+        Vector3 doorOutside = new Vector3(door.x - 1.05f, 0f, door.z);
+
+        Vector3[] fireRoomExit = new Vector3[]
+        {
+            new Vector3(23.85f, 0f, 50.8f),
+            new Vector3(23.85f, 0f, 55.2f)
+        };
+        Vector3[] extinguisherRoomExit = new Vector3[]
+        {
+            new Vector3(35.85f, 0f, 50.8f),
+            new Vector3(35.85f, 0f, 55.5f)
+        };
+
+        ambientWorkers.Clear();
+        GameObject root = new GameObject("Fabrika_Gezen_Calisanlar");
+        var specs = new (string name, Vector3 pos, float radius, Color suit, Color helmet, int seed, Vector3[] evacRoute, Vector3[] roomExit)[]
+        {
+            (
+                "Fabrika_Calisan_1",
+                new Vector3(9.5f, 0.05f, 67.8f),
+                5.0f,
+                new Color(0.15f, 0.36f, 0.68f),
+                new Color(1.0f, 0.80f, 0.05f),
+                101,
+                new Vector3[] { doorInside, doorOutside, new Vector3(-4.2f, 0f, 65.0f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_2",
+                new Vector3(20.5f, 0.05f, 65.5f),
+                5.5f,
+                new Color(0.28f, 0.31f, 0.36f),
+                new Color(0.95f, 0.96f, 0.98f),
+                202,
+                new Vector3[] { new Vector3(12.5f, 0f, door.z), doorInside, doorOutside, new Vector3(-6.2f, 0f, 68.2f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_3",
+                new Vector3(27.5f, 0.05f, 65.5f),
+                5.5f,
+                new Color(0.16f, 0.45f, 0.32f),
+                new Color(1.0f, 0.80f, 0.05f),
+                303,
+                new Vector3[] { new Vector3(20.5f, 0f, door.z - 0.4f), new Vector3(11.0f, 0f, door.z), doorInside, doorOutside, new Vector3(-8.8f, 0f, 66.5f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_4",
+                new Vector3(19.0f, 0.05f, 44.5f),
+                3.2f,
+                new Color(0.14f, 0.22f, 0.44f),
+                new Color(0.96f, 0.46f, 0.12f),
+                404,
+                new Vector3[]
+                {
+                    new Vector3(23.4f, 0f, 44.8f),
+                    new Vector3(23.85f, 0f, 51.0f),
+                    new Vector3(23.85f, 0f, 55.2f),
+                    new Vector3(24.0f, 0f, 66.5f),
+                    new Vector3(12.5f, 0f, door.z),
+                    doorInside,
+                    doorOutside,
+                    new Vector3(-5.2f, 0f, 71.2f)
+                },
+                fireRoomExit
+            ),
+            (
+                "Fabrika_Calisan_5",
+                new Vector3(31.5f, 0.05f, 46.5f),
+                4.2f,
+                new Color(0.20f, 0.42f, 0.62f),
+                new Color(0.95f, 0.96f, 0.98f),
+                505,
+                new Vector3[]
+                {
+                    new Vector3(35.85f, 0f, 50.8f),
+                    new Vector3(35.85f, 0f, 55.5f),
+                    new Vector3(35.5f, 0f, 65.5f),
+                    new Vector3(22.0f, 0f, door.z - 0.4f),
+                    new Vector3(11.5f, 0f, door.z),
+                    doorInside,
+                    doorOutside,
+                    new Vector3(-11.2f, 0f, 69.5f)
+                },
+                extinguisherRoomExit
+            ),
+            (
+                "Fabrika_Calisan_6",
+                new Vector3(12.8f, 0.05f, 60.5f),
+                4.5f,
+                new Color(0.55f, 0.24f, 0.18f),
+                new Color(1.0f, 0.80f, 0.05f),
+                606,
+                new Vector3[] { new Vector3(11.5f, 0f, door.z), doorInside, doorOutside, new Vector3(-7.4f, 0f, 73.5f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_7",
+                new Vector3(24.2f, 0.05f, 61.5f),
+                4.5f,
+                new Color(0.22f, 0.48f, 0.56f),
+                new Color(0.95f, 0.96f, 0.98f),
+                707,
+                new Vector3[] { new Vector3(20.0f, 0f, door.z), new Vector3(11.5f, 0f, door.z), doorInside, doorOutside, new Vector3(-9.8f, 0f, 72.5f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_8",
+                new Vector3(32.5f, 0.05f, 61.5f),
+                4.5f,
+                new Color(0.24f, 0.38f, 0.22f),
+                new Color(0.96f, 0.46f, 0.12f),
+                808,
+                new Vector3[] { new Vector3(28.0f, 0f, door.z), new Vector3(15.0f, 0f, door.z), doorInside, doorOutside, new Vector3(-11.8f, 0f, 65.5f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_9",
+                new Vector3(32.5f, 0.05f, 68.5f),
+                4.5f,
+                new Color(0.32f, 0.25f, 0.52f),
+                new Color(1.0f, 0.80f, 0.05f),
+                909,
+                new Vector3[] { new Vector3(22.0f, 0f, door.z), new Vector3(11.5f, 0f, door.z), doorInside, doorOutside, new Vector3(-4.0f, 0f, 74.8f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_10",
+                new Vector3(24.5f, 0.05f, 74.0f),
+                4.2f,
+                new Color(0.18f, 0.34f, 0.48f),
+                new Color(0.95f, 0.96f, 0.98f),
+                1010,
+                new Vector3[] { new Vector3(24.5f, 0f, door.z), new Vector3(12.5f, 0f, door.z), doorInside, doorOutside, new Vector3(-7.0f, 0f, 64.5f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_11",
+                new Vector3(32.0f, 0.05f, 76.5f),
+                4.2f,
+                new Color(0.45f, 0.32f, 0.16f),
+                new Color(1.0f, 0.80f, 0.05f),
+                1111,
+                new Vector3[] { new Vector3(30.0f, 0f, door.z), new Vector3(14.5f, 0f, door.z), doorInside, doorOutside, new Vector3(-10.5f, 0f, 75.5f) },
+                null
+            ),
+            (
+                "Fabrika_Calisan_12",
+                new Vector3(22.8f, 0.05f, 43.2f),
+                3.0f,
+                new Color(0.16f, 0.38f, 0.42f),
+                new Color(0.96f, 0.46f, 0.12f),
+                1212,
+                new Vector3[]
+                {
+                    new Vector3(23.85f, 0f, 50.8f),
+                    new Vector3(23.85f, 0f, 55.2f),
+                    new Vector3(24.0f, 0f, 66.5f),
+                    new Vector3(12.5f, 0f, door.z),
+                    doorInside,
+                    doorOutside,
+                    new Vector3(-12.2f, 0f, 72.2f)
+                },
+                fireRoomExit
+            )
+        };
+
+        string[] workerLabels = new string[]
+        {
+            "Ahmet — Bakım",
+            "Mehmet — Üretim",
+            "Ayşe — Kalite",
+            "Fatma — Depo",
+            "Emre — Elektrik",
+            "Zeynep — Lojistik",
+            "Burak — Operatör",
+            "Elif — İSG Uzmanı",
+            "Can — Teknisyen",
+            "Selin — Planlama",
+            "Murat — Usta",
+            "Deniz — Kontrol"
+        };
+
+        bool evacuateNow = IsEvacuationActive;
+        for (int i = 0; i < specs.Length; i++)
+        {
+            GameObject npcGO = new GameObject(specs[i].name);
+            npcGO.transform.SetParent(root.transform, false);
+            FactoryWorkerNpc npc = npcGO.AddComponent<FactoryWorkerNpc>();
+            npc.Initialize(
+                specs[i].pos,
+                specs[i].radius,
+                specs[i].suit,
+                specs[i].helmet,
+                specs[i].seed,
+                specs[i].evacRoute,
+                door,
+                specs[i].roomExit,
+                workerLabels[i % workerLabels.Length]);
+            ambientWorkers.Add(npc);
+
+            if (evacuateNow)
+                npc.StartEvacuation();
+        }
+    }
+
+    public bool IsPointInsideActiveFire(Vector3 pos, float radius)
+    {
+        if (IsInsideFireRadius(groundFloorFire, pos, radius)) return true;
+        if (IsInsideFireRadius(upperFloorFire, pos, radius)) return true;
+        if (IsInsideFireRadius(officeDoorFire, pos, radius)) return true;
+        if (upperPathFires != null)
+        {
+            for (int i = 0; i < upperPathFires.Length; i++)
+            {
+                if (IsInsideFireRadius(upperPathFires[i], pos, radius))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsInsideFireRadius(ExtinguishableFire fire, Vector3 pos, float radius)
+    {
+        if (fire == null || fire.IsExtinguished || !fire.gameObject.activeInHierarchy)
+            return false;
+
+        Vector3 basePos = fire.transform.position;
+        Vector3 flameMidPos = basePos + Vector3.up * 0.65f;
+        float rSq = radius * radius;
+        return (pos - basePos).sqrMagnitude <= rSq || (pos - flameMidPos).sqrMagnitude <= rSq;
+    }
+
+    public bool IsNearAnyActiveFire(Vector3 pos, float radius, out Vector3 awayDir)
+    {
+        awayDir = Vector3.zero;
+        float bestDist = float.MaxValue;
+        bool near = false;
+
+        CheckFireRepulsion(groundFloorFire, pos, radius, ref bestDist, ref awayDir, ref near);
+        CheckFireRepulsion(upperFloorFire, pos, radius, ref bestDist, ref awayDir, ref near);
+        CheckFireRepulsion(officeDoorFire, pos, radius, ref bestDist, ref awayDir, ref near);
+        if (upperPathFires != null)
+        {
+            for (int i = 0; i < upperPathFires.Length; i++)
+            {
+                CheckFireRepulsion(upperPathFires[i], pos, radius, ref bestDist, ref awayDir, ref near);
+            }
+        }
+        return near;
+    }
+
+    private static void CheckFireRepulsion(ExtinguishableFire fire, Vector3 pos, float radius, ref float bestDist, ref Vector3 awayDir, ref bool near)
+    {
+        if (fire == null || fire.IsExtinguished || !fire.gameObject.activeInHierarchy) return;
+        if (Mathf.Abs(pos.y - fire.transform.position.y) > 2.5f) return;
+
+        Vector3 diff = new Vector3(pos.x - fire.transform.position.x, 0f, pos.z - fire.transform.position.z);
+        float dist = diff.magnitude;
+        if (dist <= radius && dist < bestDist)
+        {
+            bestDist = dist;
+            awayDir = diff.sqrMagnitude > 0.001f ? diff.normalized : Vector3.forward;
+            near = true;
         }
     }
 
@@ -1934,72 +2548,174 @@ public class ISGGameManager : MonoBehaviour
                     if (MissionTrigger.ActiveInstance.IsReadyForExplosion)
                     {
                         startFloatingGuideText.text =
-                            $"<b><color=#FFD54F>GÖREV: 3. KUTUYU AL</color></b>\n" +
-                            $"Diğer odaya dönerek 3. kutuyu almaya git ({cnt} / {tot})";
+                            $"<b><color=#FFD54F>ADIM 2: 3. KUTUYA GİT</color></b>\n" +
+                            $"Diğer odaya giderek 3. kutuyu almaya git ({cnt} / {tot})";
                     }
                     else
                     {
                         startFloatingGuideText.text =
-                            $"<b><color=#4CFF88>GÖREV: KUTULARI TAŞI</color></b>\n" +
-                            $"Depodaki tüpleri (kutuları) mavi kutuya taşı ({cnt} / {tot})\n" +
-                            $"<size=78%>Yeşil yön okunu takip et — Almak için B, Grip veya X</size>";
+                            $"<b><color=#4CFF88>ADIM 1: KUTULARI TAŞI</color></b>\n" +
+                            $"Depodaki kutuyu mavi kutuya taşı ({cnt} / {tot})\n" +
+                            $"<size=78%>Almak / Bırakmak için B, Grip veya X</size>";
                     }
                 }
             }
         }
 
-        // 2) Hedef konumu & renk seçimi (2. aşamada çalışan/USB bitmeden öncelik ipucu vermez)
+        // 2) Her adımda aktif görev hedefi & ok rengi
         bool hasWorldTarget = false;
         Vector3 worldTargetPos = Vector3.zero;
-        float worldHeightOffset = 1.9f;
+        float worldHeightOffset = 1.15f;
         string worldLabel = "";
         Color markerColor = new Color(0.25f, 0.96f, 0.48f, 1f);
-        float compassMinDist = 2.4f;
         bool showCompass = false;
 
         if (!hideAll)
         {
+            Vector3 camPos = cam.transform.position;
+
             if (!isGroundFireActive && !isPhase2Active && MissionTrigger.ActiveInstance != null)
             {
                 if (MissionTrigger.IsHoldingMissionBox)
                 {
                     worldTargetPos = MissionTrigger.ActiveInstance.GetBlueBoxWorldPosition();
-                    worldHeightOffset = 1.45f;
+                    worldHeightOffset = 0.95f;
                     markerColor = new Color(0.28f, 0.82f, 1.0f, 1f);
-                    float dist = Vector3.Distance(cam.transform.position, worldTargetPos);
-                    worldLabel = $"<b><color=#4FC3F7>MAVİ KUTU - BURAYA BIRAK</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#4FC3F7>MAVİ KUTU</color></b>\n{Mathf.RoundToInt(dist)} m";
                     hasWorldTarget = true;
-                    showCompass = dist > compassMinDist;
+                    showCompass = dist > 1.9f;
                 }
-                else if (MissionTrigger.ActiveInstance.TryGetNearestUndeliveredBoxPosition(cam.transform.position, out Vector3 boxPos))
+                else if (MissionTrigger.ActiveInstance.IsReadyForExplosion &&
+                         MissionTrigger.ActiveInstance.TryGetNearestUndeliveredBoxPosition(camPos, out Vector3 thirdBoxPos))
+                {
+                    worldTargetPos = thirdBoxPos;
+                    worldHeightOffset = 1.15f;
+                    markerColor = new Color(1.0f, 0.82f, 0.22f, 1f);
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#FFD54F>3. KUTUYA GİT</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    hasWorldTarget = true;
+                    showCompass = dist > 1.9f;
+                }
+                else if (MissionTrigger.ActiveInstance.TryGetNearestUndeliveredBoxPosition(camPos, out Vector3 boxPos))
                 {
                     worldTargetPos = boxPos;
-                    worldHeightOffset = 1.9f;
+                    worldHeightOffset = 1.15f;
                     markerColor = new Color(0.25f, 0.96f, 0.48f, 1f);
-                    float dist = Vector3.Distance(cam.transform.position, worldTargetPos);
-                    worldLabel = $"<b><color=#4CFF88>KUTULAR BURADA</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#4CFF88>KUTUYU AL</color></b>\n{Mathf.RoundToInt(dist)} m";
                     hasWorldTarget = true;
-                    showCompass = dist > compassMinDist;
+                    showCompass = dist > 1.9f;
                 }
             }
-            else if (isGroundFireActive && !isPhase2Active && groundFloorFire != null && !groundFloorFire.IsExtinguished)
+            else if (isGroundFireActive && !isPhase2Active)
             {
-                worldTargetPos = groundFloorFire.transform.position;
-                float dist = Vector3.Distance(cam.transform.position, worldTargetPos);
-                markerColor = new Color(1.0f, 0.45f, 0.15f, 1f);
-                showCompass = dist > 4.5f;
+                if (FoamSprayer.CurrentlyEquipped == null && TryFindNearestTubePosition(camPos, out Vector3 tubePos))
+                {
+                    worldTargetPos = tubePos;
+                    worldHeightOffset = 1.35f;
+                    markerColor = new Color(0.35f, 0.85f, 1.0f, 1f);
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#4FC3F7>TÜP AL</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    hasWorldTarget = true;
+                    showCompass = dist > 1.9f;
+                }
+                else if (groundFloorFire != null && !groundFloorFire.IsExtinguished)
+                {
+                    worldTargetPos = groundFloorFire.transform.position;
+                    worldHeightOffset = 1.35f;
+                    markerColor = new Color(1.0f, 0.45f, 0.15f, 1f);
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#FF8A65>ATÖLYE YANGINI</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    hasWorldTarget = true;
+                    showCompass = dist > 2.2f;
+                }
             }
-            else if (isPhase2Active && isWorkerRescued && isUsbCollected)
+            else if (isPhase2Active)
             {
-                worldTargetPos = mainDoorWorldCenter;
-                worldHeightOffset = 2.3f;
-                markerColor = new Color(1.0f, 0.85f, 0.2f, 1f);
-                float dist = Vector3.Distance(cam.transform.position, worldTargetPos);
-                worldLabel = $"<b><color=#FFD54F>ÇIKIŞ KAPISI</color></b>\n{Mathf.RoundToInt(dist)} m";
-                hasWorldTarget = true;
-                showCompass = dist > 3.0f;
+                if (!AreAllUpperFiresExtinguished)
+                {
+                    if (FoamSprayer.CurrentlyEquipped == null && TryFindNearestTubePosition(camPos, out Vector3 tubePos))
+                    {
+                        worldTargetPos = tubePos;
+                        worldHeightOffset = 1.35f;
+                        markerColor = new Color(0.35f, 0.85f, 1.0f, 1f);
+                        float dist = Vector3.Distance(camPos, worldTargetPos);
+                        worldLabel = $"<b><color=#4FC3F7>TÜP AL</color></b>\n{Mathf.RoundToInt(dist)} m";
+                        hasWorldTarget = true;
+                        showCompass = dist > 1.9f;
+                    }
+                    else if (TryFindNearestActiveUpperFirePosition(camPos, out Vector3 upperFirePos))
+                    {
+                        GetUpperFiresProgress(out int ext, out int tot);
+                        worldTargetPos = upperFirePos;
+                        worldHeightOffset = 1.35f;
+                        markerColor = new Color(1.0f, 0.65f, 0.18f, 1f);
+                        float dist = Vector3.Distance(camPos, worldTargetPos);
+                        worldLabel = $"<b><color=#FFD54F>ÜST KAT YANGINI ({ext}/{tot})</color></b>\n{Mathf.RoundToInt(dist)} m";
+                        hasWorldTarget = true;
+                        showCompass = dist > 2.2f;
+                    }
+                }
+                else if (!isWorkerRescued && trappedWorker != null)
+                {
+                    worldTargetPos = trappedWorker.transform.position;
+                    worldHeightOffset = 1.85f;
+                    markerColor = new Color(0.25f, 0.96f, 0.48f, 1f);
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#4CFF88>ÇALIŞANI KURTAR</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    hasWorldTarget = true;
+                    showCompass = dist > 2.0f;
+                }
+                else if (!IsOfficeFireExtinguished && officeDoorFire != null)
+                {
+                    if (FoamSprayer.CurrentlyEquipped == null && TryFindNearestTubePosition(camPos, out Vector3 tubePos))
+                    {
+                        worldTargetPos = tubePos;
+                        worldHeightOffset = 1.35f;
+                        markerColor = new Color(0.35f, 0.85f, 1.0f, 1f);
+                        float dist = Vector3.Distance(camPos, worldTargetPos);
+                        worldLabel = $"<b><color=#4FC3F7>TÜP AL</color></b>\n{Mathf.RoundToInt(dist)} m";
+                        hasWorldTarget = true;
+                        showCompass = dist > 1.9f;
+                    }
+                    else
+                    {
+                        worldTargetPos = officeDoorFire.transform.position;
+                        worldHeightOffset = 1.35f;
+                        markerColor = new Color(0.35f, 0.82f, 1.0f, 1f);
+                        float dist = Vector3.Distance(camPos, worldTargetPos);
+                        worldLabel = $"<b><color=#80D8FF>ELEKTRİK YANGINI</color></b>\n{Mathf.RoundToInt(dist)} m";
+                        hasWorldTarget = true;
+                        showCompass = dist > 2.2f;
+                    }
+                }
+                else if (!isUsbCollected && usbFlashItem != null)
+                {
+                    worldTargetPos = usbFlashItem.transform.position;
+                    worldHeightOffset = 0.85f;
+                    markerColor = new Color(0.25f, 0.96f, 0.48f, 1f);
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#4CFF88>FLASH DİSK</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    hasWorldTarget = true;
+                    showCompass = dist > 1.9f;
+                }
+                else if (isWorkerRescued && isUsbCollected)
+                {
+                    worldTargetPos = mainDoorWorldCenter;
+                    worldHeightOffset = 1.55f;
+                    markerColor = new Color(1.0f, 0.85f, 0.2f, 1f);
+                    float dist = Vector3.Distance(camPos, worldTargetPos);
+                    worldLabel = $"<b><color=#FFD54F>ÇIKIŞ KAPISI</color></b>\n{Mathf.RoundToInt(dist)} m";
+                    hasWorldTarget = true;
+                    showCompass = dist > 2.5f;
+                }
             }
         }
+
+        float blink = Mathf.Lerp(0.25f, 1.0f, 0.5f + 0.5f * Mathf.Sin(Time.time * 6.5f));
+        Color animatedColor = new Color(markerColor.r, markerColor.g, markerColor.b, blink);
+        float pulseScale = Mathf.Lerp(0.92f, 1.08f, blink);
 
         if (worldGoalMarkerGO != null)
         {
@@ -2008,9 +2724,13 @@ public class ISGGameManager : MonoBehaviour
 
             if (hasWorldTarget)
             {
-                float bob = Mathf.Sin(Time.time * 3.0f) * 0.12f;
+                float bob = Mathf.Sin(Time.time * 3.0f) * 0.09f;
                 worldGoalMarkerGO.transform.position = worldTargetPos + Vector3.up * (worldHeightOffset + bob);
-                SetRendererTint(worldGoalArrowRenderer, markerColor);
+                SetRendererTint(worldGoalArrowRenderer, animatedColor);
+                if (worldGoalArrowRenderer != null)
+                {
+                    worldGoalArrowRenderer.transform.localScale = Vector3.one * (0.42f * pulseScale);
+                }
                 if (worldGoalText != null)
                 {
                     worldGoalText.text = worldLabel;
@@ -2028,7 +2748,8 @@ public class ISGGameManager : MonoBehaviour
 
             if (showCompass)
             {
-                SetRendererTint(hudCompassArrowRenderer, markerColor);
+                SetRendererTint(hudCompassArrowRenderer, animatedColor);
+                hudCompassArrowGO.transform.localScale = Vector3.one * (0.085f * pulseScale);
                 Vector3 toTarget = worldTargetPos - cam.transform.position;
                 toTarget.y = 0f;
                 if (toTarget.sqrMagnitude > 0.001f)
@@ -2037,6 +2758,67 @@ public class ISGGameManager : MonoBehaviour
                 }
             }
         }
+    }
+
+    private static bool TryFindNearestTubePosition(Vector3 fromPos, out Vector3 tubePos)
+    {
+        tubePos = Vector3.zero;
+        float bestDist = float.MaxValue;
+        bool found = false;
+
+        for (int i = 0; i < FoamSprayer.AllSprayers.Count; i++)
+        {
+            FoamSprayer s = FoamSprayer.AllSprayers[i];
+            if (s == null || s == FoamSprayer.CurrentlyEquipped || !s.gameObject.activeInHierarchy)
+                continue;
+
+            Vector3 p = s.GetWorldPosition();
+            float d = Vector3.Distance(fromPos, p);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                tubePos = p;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    private bool TryFindNearestActiveUpperFirePosition(Vector3 fromPos, out Vector3 firePos)
+    {
+        firePos = Vector3.zero;
+        float bestDist = float.MaxValue;
+        bool found = false;
+
+        if (upperPathFires != null)
+        {
+            for (int i = 0; i < upperPathFires.Length; i++)
+            {
+                ExtinguishableFire f = upperPathFires[i];
+                if (f == null || f.IsExtinguished || !f.gameObject.activeInHierarchy)
+                    continue;
+                float d = Vector3.Distance(fromPos, f.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    firePos = f.transform.position;
+                    found = true;
+                }
+            }
+        }
+
+        if (upperFloorFire != null && !upperFloorFire.IsExtinguished && upperFloorFire.gameObject.activeInHierarchy)
+        {
+            float d = Vector3.Distance(fromPos, upperFloorFire.transform.position);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                firePos = upperFloorFire.transform.position;
+                found = true;
+            }
+        }
+
+        return found;
     }
 
     private static void SetRendererTint(Renderer r, Color color)
@@ -2053,7 +2835,7 @@ public class ISGGameManager : MonoBehaviour
         MeshFilter mf = go.AddComponent<MeshFilter>();
         mf.sharedMesh = GetOrCreate3DArrowMesh();
         MeshRenderer mr = go.AddComponent<MeshRenderer>();
-        Material mat = CreateUnlitMaterial(color, false, true);
+        Material mat = CreateUnlitMaterial(color, true, true);
         if (mat.HasProperty("_ZTest")) mat.SetFloat("_ZTest", (float)CompareFunction.Always);
         mat.renderQueue = 3998;
         mr.sharedMaterial = mat;
@@ -2120,19 +2902,28 @@ public class ISGGameManager : MonoBehaviour
         return cachedArrowMesh;
     }
 
+    private void ReleaseAllHeldItems()
+    {
+        FoamSprayer.StopAndReleaseAllHeld();
+        MissionTrigger.ReleaseCurrentlyHeldMissionBox();
+        FactoryBasketball.ReleaseCurrentlyHeld();
+    }
+
     public void TriggerMissionFailed_BurnedByFire()
     {
         if (isGameOver || isMissionComplete) return;
         isGameOver = true;
         isTakingFireDamage = false;
 
+        ReleaseAllHeldItems();
         Play2DExplosion();
 
-        string scorecard = BuildScorecardSummary(false, "Alevlerin içinde kaldığın için canın tükendi.");
+        string reason = "Alevlerin içinde kaldığın için canın tükendi.";
+        string scorecard = BuildScorecardSummary(false, reason);
         if (statusText != null)
             statusText.text = scorecard;
 
-        ShowVrEndPanel(scorecard, new Color(0.45f, 0.05f, 0.05f, 0.92f));
+        ShowVrEndPanel(false, reason);
     }
 
     public void TriggerMissionFailed_WrongTube(string headline, string scientificDetail, ExtinguishableFire sourceFire)
@@ -2140,6 +2931,7 @@ public class ISGGameManager : MonoBehaviour
         if (isGameOver || isMissionComplete) return;
         isGameOver = true;
 
+        ReleaseAllHeldItems();
         Play2DExplosion();
 
         if (sourceFire != null)
@@ -2148,17 +2940,19 @@ public class ISGGameManager : MonoBehaviour
             sourceFire.transform.localScale *= 3.0f;
         }
 
-        string scorecard = BuildScorecardSummary(false, $"<b>{headline}</b>\n{scientificDetail}");
+        string reason = $"<b>{headline}</b>\n{scientificDetail}";
+        string scorecard = BuildScorecardSummary(false, reason);
         if (statusText != null)
             statusText.text = scorecard;
 
-        ShowVrEndPanel(scorecard, new Color(0.45f, 0.05f, 0.05f, 0.92f));
+        ShowVrEndPanel(false, reason);
     }
 
     private void TriggerMissionFailed_UsbBeforeHuman()
     {
         isGameOver = true;
 
+        ReleaseAllHeldItems();
         Play2DExplosion();
 
         if (upperFloorFire != null)
@@ -2167,14 +2961,12 @@ public class ISGGameManager : MonoBehaviour
             upperFloorFire.transform.localScale *= 3.0f;
         }
 
-        string scorecard = BuildScorecardSummary(
-            false,
-            "Önce insan hayatı gelir.\nÜst kattaki çalışanı kurtarmadan Flash Diski almaya çalıştığın için üst katta patlama oldu."
-        );
+        string reason = "Önce insan hayatı gelir.\nÜst kattaki çalışanı kurtarmadan Flash Diski almaya çalıştığın için üst katta patlama oldu.";
+        string scorecard = BuildScorecardSummary(false, reason);
         if (statusText != null)
             statusText.text = scorecard;
 
-        ShowVrEndPanel(scorecard, new Color(0.45f, 0.05f, 0.05f, 0.92f));
+        ShowVrEndPanel(false, reason);
     }
 
     public void OnPlayerReachedCourtyard()
@@ -2196,6 +2988,7 @@ public class ISGGameManager : MonoBehaviour
         }
 
         isMissionComplete = true;
+        ReleaseAllHeldItems();
         SetEmergencyStrobesActive(false);
 
         if (indoorSmokeEffect != null)
@@ -2216,15 +3009,34 @@ public class ISGGameManager : MonoBehaviour
         if (statusText != null)
             statusText.text = scorecard;
 
-        ShowVrEndPanel(scorecard, new Color(0.05f, 0.30f, 0.14f, 0.92f));
+        ShowVrEndPanel(true, null);
     }
 
-    private void ShowVrEndPanel(string message, Color bgColor)
+    private GameObject CreateEndPanelQuad(string name, Transform parent, Vector3 localPos, Vector3 scale, Color color, int renderQueue)
+    {
+        GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        q.name = name;
+        Destroy(q.GetComponent<Collider>());
+        q.transform.SetParent(parent, false);
+        q.transform.localPosition = localPos;
+        q.transform.localScale = scale;
+        Renderer r = q.GetComponent<Renderer>();
+        if (r != null)
+        {
+            r.sharedMaterial = RuntimeShaderProvider.CreateUnlitMaterial(color, true, true, renderQueue);
+        }
+        return q;
+    }
+
+    private void ShowVrEndPanel(bool isVictory, string failureReason = null)
     {
         endPanelShownTime = Time.time;
+        ReleaseAllHeldItems();
 
         if (vrHudText != null)
             vrHudText.gameObject.SetActive(false);
+        if (extinguishBarRoot != null)
+            extinguishBarRoot.SetActive(false);
 
         Camera cam = Camera.main;
         if (cam == null) return;
@@ -2233,32 +3045,116 @@ public class ISGGameManager : MonoBehaviour
 
         endResultPanel = new GameObject("VR_Oyun_Bitis_Tabelasi");
         endResultPanel.transform.SetParent(cam.transform, false);
-        endResultPanel.transform.localPosition = new Vector3(0f, 0.04f, 1.35f);
+        endResultPanel.transform.localPosition = new Vector3(0f, 0.03f, 1.38f);
         endResultPanel.transform.localRotation = Quaternion.identity;
 
-        GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        bg.name = "Bitis_ArkaPlan";
-        Destroy(bg.GetComponent<Collider>());
-        bg.transform.SetParent(endResultPanel.transform, false);
-        bg.transform.localPosition = new Vector3(0f, 0f, 0.02f);
-        bg.transform.localScale = new Vector3(1.28f, 0.78f, 1f);
+        Color accentColor = isVictory
+            ? new Color(0.22f, 0.90f, 0.48f, 0.96f)
+            : new Color(0.95f, 0.25f, 0.25f, 0.96f);
+        Color headerColor = isVictory
+            ? new Color(0.08f, 0.42f, 0.22f, 0.98f)
+            : new Color(0.55f, 0.10f, 0.12f, 0.98f);
+        Color bgColor = new Color(0.043f, 0.070f, 0.125f, 0.96f);
+        Color footerColor = new Color(0.08f, 0.12f, 0.21f, 0.98f);
 
-        Renderer r = bg.GetComponent<Renderer>();
-        if (r != null)
+        CreateEndPanelQuad("Bitis_Dis_Cerceve", endResultPanel.transform, new Vector3(0f, 0f, 0.024f), new Vector3(1.46f, 0.96f, 1f), accentColor, 3994);
+        CreateEndPanelQuad("Bitis_ArkaPlan", endResultPanel.transform, new Vector3(0f, 0f, 0.020f), new Vector3(1.40f, 0.90f, 1f), bgColor, 3995);
+        CreateEndPanelQuad("Bitis_Baslik_Bant", endResultPanel.transform, new Vector3(0f, 0.365f, 0.015f), new Vector3(1.36f, 0.13f, 1f), headerColor, 3996);
+        CreateEndPanelQuad("Bitis_Ayirici_Cizgi", endResultPanel.transform, new Vector3(0f, 0.285f, 0.014f), new Vector3(1.28f, 0.006f, 1f), accentColor, 3996);
+        CreateEndPanelQuad("Bitis_Alt_Bant", endResultPanel.transform, new Vector3(0f, -0.385f, 0.015f), new Vector3(1.36f, 0.09f, 1f), footerColor, 3996);
+
+        // Başlık metni
+        GameObject titleGO = new GameObject("Bitis_Baslik_Yazi");
+        titleGO.transform.SetParent(endResultPanel.transform, false);
+        titleGO.transform.localPosition = new Vector3(0f, 0.365f, 0.006f);
+        TextMeshPro titleTmp = titleGO.AddComponent<TextMeshPro>();
+        titleTmp.rectTransform.sizeDelta = new Vector2(1.32f, 0.12f);
+        titleTmp.alignment = TextAlignmentOptions.Center;
+        titleTmp.fontSize = 0.56f;
+        titleTmp.enableWordWrapping = true;
+        titleTmp.color = Color.white;
+        MakeTmpAlwaysVisible(titleTmp);
+        titleTmp.text = isVictory
+            ? "<color=#A5FFCC><b>TEBRİKLER! İSG EĞİTİMİ TAMAMLANDI</b></color>"
+            : "<color=#FFD2D2><b>GÖREV BAŞARISIZ</b></color>";
+
+        // Metrik hesaplamaları
+        float elapsed = Mathf.Max(0f, Time.time - simulationStartTime);
+        int mins = Mathf.FloorToInt(elapsed / 60f);
+        int secs = Mathf.FloorToInt(elapsed % 60f);
+        int hpPct = Mathf.Clamp(Mathf.CeilToInt((currentHealth / Mathf.Max(1f, maxHealth)) * 100f), 0, 100);
+        int tubeScore = isVictory ? Mathf.Max(0, 40 - wrongTubePenaltyCount * 15) : 0;
+        int aimScore = isVictory ? Mathf.Max(0, 30 - highAimWarningCount * 5) : 0;
+        int rescueScore = isWorkerRescued ? 30 : 0;
+        int totalScore = tubeScore + aimScore + rescueScore;
+
+        EvaluateAndSaveRecords(isVictory, elapsed, totalScore);
+
+        string grade;
+        string gradeHex;
+        if (!isVictory) { grade = "BAŞARISIZ"; gradeHex = "#FF6B6B"; }
+        else if (totalScore >= 90) { grade = "MÜKEMMEL"; gradeHex = "#4CFF88"; }
+        else if (totalScore >= 75) { grade = "BAŞARILI"; gradeHex = "#4FC3F7"; }
+        else if (totalScore >= 60) { grade = "GEÇER"; gradeHex = "#FFD54F"; }
+        else { grade = "GELİŞTİRİLMELİ"; gradeHex = "#FFB74D"; }
+
+        string hpHex = hpPct <= 30 ? "#FF5252" : (hpPct <= 60 ? "#FFD54F" : "#4CFF88");
+        string tubeHex = tubeScore >= 40 ? "#4CFF88" : (tubeScore >= 25 ? "#FFD54F" : "#FF8A80");
+        string aimHex = aimScore >= 30 ? "#4CFF88" : (aimScore >= 20 ? "#FFD54F" : "#FF8A80");
+        string rescueHex = isWorkerRescued ? "#4CFF88" : "#FF8A80";
+        string usbLabel = isUsbCollected ? "<color=#4CFF88>Alındı</color>" : "<color=#FF8A80>Alınmadı</color>";
+        int baskets = FactoryFunManager.BasketsMadeCount;
+        int basketPts = FactoryFunManager.BasketballScore;
+        int bestBasketPts = FactoryFunManager.BestBasketballScore;
+        int bestBaskets = FactoryFunManager.BestBasketsMadeCount;
+        string timeBadge = isNewBestTimeThisRun ? " <color=#FFD54F>★ YENİ REKOR!</color>" : "";
+        string scoreBadge = isNewBestScoreThisRun ? " <size=84%><color=#FFD54F>★ YENİ REKOR!</color></size>" : "";
+        string basketBadge = FactoryFunManager.HasNewBasketRecordThisRun ? " <color=#FFD54F>★ YENİ REKOR!</color>" : "";
+        string bestTimeStr = savedBestEvacTime >= 0f ? FormatMinutesSeconds(savedBestEvacTime) : "--:--";
+
+        var bodySb = new System.Text.StringBuilder();
+        if (!string.IsNullOrEmpty(failureReason))
         {
-            r.sharedMaterial = CreateUnlitMaterial(bgColor, true, true);
+            bodySb.AppendLine($"<color=#FFB4A2><size=86%>{failureReason}</size></color>");
+            bodySb.AppendLine("<color=#3A4A66>────────────────────────────────────</color>");
+        }
+        else
+        {
+            bodySb.AppendLine("<color=#4FC3F7><b>İSG PERFORMANS KARNESİ</b></color>");
         }
 
-        GameObject textGO = new GameObject("Bitis_Yazi");
-        textGO.transform.SetParent(endResultPanel.transform, false);
-        textGO.transform.localPosition = Vector3.zero;
-        var tmp = textGO.AddComponent<TextMeshPro>();
-        tmp.rectTransform.sizeDelta = new Vector2(1.18f, 0.70f);
-        tmp.alignment = TextAlignmentOptions.Center;
-        tmp.fontSize = 0.42f;
-        tmp.enableWordWrapping = true;
-        tmp.color = Color.white;
-        MakeTmpAlwaysVisible(tmp);
-        tmp.text = message;
+        bodySb.AppendLine($"<color=#CFD8DC>Kalan Can:</color> <color={hpHex}><b>%{hpPct}</b></color>    <color=#546E7A>|</color>    <color=#CFD8DC>Tahliye Süresi:</color> <color=#FFFFFF><b>{mins:00}:{secs:00}</b></color>{timeBadge}");
+        bodySb.AppendLine($"<color=#CFD8DC>Doğru Tüp Seçimi:</color> <color={tubeHex}><b>{tubeScore} / 40</b></color> <size=82%><color=#90A4AE>(Hata: {wrongTubePenaltyCount})</color></size>");
+        bodySb.AppendLine($"<color=#CFD8DC>Yangının Dibine Sıkma:</color> <color={aimHex}><b>{aimScore} / 30</b></color> <size=82%><color=#90A4AE>(Uyarı: {highAimWarningCount})</color></size>");
+        bodySb.AppendLine($"<color=#CFD8DC>Önce İnsan Hayatı:</color> <color={rescueHex}><b>{rescueScore} / 30</b></color>    <color=#546E7A>|</color>    <color=#CFD8DC>Flash Disk:</color> <b>{usbLabel}</b>");
+        bodySb.AppendLine($"<color=#CFD8DC>Atılan Basket:</color> <color=#FFB74D><b>{baskets} adet</b> <size=84%>({basketPts} puan)</size></color>{basketBadge}");
+        bodySb.AppendLine("<color=#3A4A66>────────────────────────────────────</color>");
+        bodySb.AppendLine($"<size=110%><color=#FFFFFF><b>TOPLAM PUAN:</b></color> <color={gradeHex}><b>{totalScore} / 100 — {grade}</b></color></size>{scoreBadge}");
+        bodySb.Append($"<size=80%><color=#4FC3F7>Rekorlar — Süre: <b>{bestTimeStr}</b>  |  İSG: <b>{savedBestIsgScore}/100</b>  |  Basket: <b>{bestBasketPts}p ({bestBaskets} adet)</b></color></size>");
+
+        GameObject bodyGO = new GameObject("Bitis_Metrikler_Yazi");
+        bodyGO.transform.SetParent(endResultPanel.transform, false);
+        bodyGO.transform.localPosition = new Vector3(0f, -0.026f, 0.005f);
+        TextMeshPro bodyTmp = bodyGO.AddComponent<TextMeshPro>();
+        bodyTmp.rectTransform.sizeDelta = new Vector2(1.32f, 0.59f);
+        bodyTmp.alignment = TextAlignmentOptions.Center;
+        bodyTmp.fontSize = 0.325f;
+        bodyTmp.lineSpacing = 8f;
+        bodyTmp.enableWordWrapping = true;
+        bodyTmp.color = Color.white;
+        MakeTmpAlwaysVisible(bodyTmp);
+        bodyTmp.text = bodySb.ToString();
+
+        // Alt tekrar şeridi yazısı
+        GameObject footerGO = new GameObject("Bitis_Alt_Yazi");
+        footerGO.transform.SetParent(endResultPanel.transform, false);
+        footerGO.transform.localPosition = new Vector3(0f, -0.385f, 0.005f);
+        TextMeshPro footerTmp = footerGO.AddComponent<TextMeshPro>();
+        footerTmp.rectTransform.sizeDelta = new Vector2(1.30f, 0.08f);
+        footerTmp.alignment = TextAlignmentOptions.Center;
+        footerTmp.fontSize = 0.34f;
+        footerTmp.color = new Color(1f, 0.85f, 0.35f, 1f);
+        MakeTmpAlwaysVisible(footerTmp);
+        footerTmp.text = "<b>Tekrar Başlatmak İçin: Sol Y (veya Sağ B / Sol X / Klavye R)</b>";
     }
 }

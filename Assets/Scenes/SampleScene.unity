@@ -118859,7 +118859,7 @@ Light:
   m_BounceIntensity: 1
   m_ColorTemperature: 6570
   m_UseColorTemperature: 0
-  m_BoundingSphereOverride: {x: 1.02e-43, y: 3e-45, z: 4.0583e-41, w: 0}
+  m_BoundingSphereOverride: {x: 4.1003012e-19, y: 2.2e-44, z: -2.4405384e-30, w: 9.188e-41}
   m_UseBoundingSphereOverride: 0
   m_UseViewFrustumForShadowCasterCull: 1
   m_ShadowRadius: 0
@@ -126848,7 +126848,8 @@ MonoBehaviour:
   explosionAudioSource: {fileID: 614766260}
   alarmAudioSource: {fileID: 1880821147}
   victoryAudioSource: {fileID: 921649714}
-  playerMoveSpeed: 5.5
+  confirmAudioClip: {fileID: 8300000, guid: 16fba6d30ed741d4a9fdd6e79ee2f3ac, type: 3}
+  playerMoveSpeed: 5.7
   enableVrHeadsetHud: 1
   isGroundFireActive: 0
   isPhase2Active: 0
@@ -126885,7 +126886,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   footstepClip: {fileID: 8300000, guid: 263f8aaa01d5d0041b082b7b69d9ca02, type: 3}
-  stepVolume: 0.7
+  stepVolume: 0.85
   stepDistance: 0.65
   minMoveSpeed: 0.25
   minFrameDelta: 0.004
@@ -161477,7 +161478,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5518899284880179291, guid: 77e7c27b2c5525e4aa8cc9f99d654486, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7277802327414017196, guid: 77e7c27b2c5525e4aa8cc9f99d654486, type: 3}
       propertyPath: m_BackGroundColor.a

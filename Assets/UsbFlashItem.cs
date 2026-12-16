@@ -58,6 +58,9 @@ public class UsbFlashItem : MonoBehaviour
                 ISGGameManager.MakeTmpAlwaysVisible(infoLabel);
                 appliedOverlayMaterial = true;
             }
+
+            // Görev henüz başlamadıysa oyun başında etiket görünmesin
+            infoLabel.gameObject.SetActive(false);
         }
     }
 
@@ -78,18 +81,24 @@ public class UsbFlashItem : MonoBehaviour
                 ConfigureLabel();
             }
 
-            if (gm != null)
+            bool shouldShowLabel = (gm != null && gm.IsPhase2Active && gm.IsWorkerRescued && !collected);
+            if (infoLabel.gameObject.activeSelf != shouldShowLabel)
+            {
+                infoLabel.gameObject.SetActive(shouldShowLabel);
+            }
+
+            if (shouldShowLabel)
             {
                 if (!gm.IsOfficeFireExtinguished)
                     infoLabel.text = "<b>Flash Disk</b>\n<color=#55DDFF><size=78%>Önce kapıdaki elektrik panosu yangınını uygun tüple söndür</size></color>";
                 else
                     infoLabel.text = "<color=#4CFF88><b>Flash Disk</b></color>\n<size=78%>Almak için yanına yaklaş</size>";
-            }
 
-            // Tam 3 boyutlu olarak oyuncunun kamerasına dönük kal
-            Vector3 lookDir = infoLabel.transform.position - camPos;
-            if (lookDir.sqrMagnitude > 0.001f)
-                infoLabel.transform.rotation = Quaternion.LookRotation(lookDir);
+                // Tam 3 boyutlu olarak oyuncunun kamerasına dönük kal
+                Vector3 lookDir = infoLabel.transform.position - camPos;
+                if (lookDir.sqrMagnitude > 0.001f)
+                    infoLabel.transform.rotation = Quaternion.LookRotation(lookDir);
+            }
         }
 
         if (gm == null || !gm.IsPhase2Active)

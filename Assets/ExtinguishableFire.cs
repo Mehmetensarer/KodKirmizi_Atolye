@@ -190,27 +190,8 @@ public class ExtinguishableFire : MonoBehaviour
     {
         if (sharedFlameMaterial != null) return sharedFlameMaterial;
 
-        Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-        if (sh == null) sh = Shader.Find("Particles/Standard Unlit");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-
-        Material mat = new Material(sh);
         Texture2D tex = CreateSoftFlameTexture(64);
-        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
-        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
-
-        if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-        if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f);
-        if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-        if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
-        mat.renderQueue = 3000;
-
-        sharedFlameMaterial = mat;
+        sharedFlameMaterial = RuntimeShaderProvider.CreateParticleMaterial(Color.white, true, tex);
         return sharedFlameMaterial;
     }
 

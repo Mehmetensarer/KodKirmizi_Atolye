@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -18,6 +20,7 @@ public class TrappedWorkerTrigger : MonoBehaviour
     private bool rescued = false;
     private float nextWarnTime = 0f;
     private bool appliedOverlayMaterial = false;
+    private readonly List<Material> fadeMaterials = new List<Material>();
 
     private void Awake()
     {
@@ -48,6 +51,9 @@ public class TrappedWorkerTrigger : MonoBehaviour
             ISGGameManager.MakeTmpAlwaysVisible(overheadText);
             appliedOverlayMaterial = true;
         }
+
+        // Görev başlamadan çalışan üzerindeki yazı gizli kalsın
+        overheadText.gameObject.SetActive(false);
     }
 
     private void OnEnable()
@@ -73,6 +79,7 @@ public class TrappedWorkerTrigger : MonoBehaviour
         if (rescued) return;
 
         ISGGameManager gm = ISGGameManager.Instance;
+        Camera cam = Camera.main;
 
         if (overheadText != null)
         {
@@ -81,20 +88,33 @@ public class TrappedWorkerTrigger : MonoBehaviour
                 ConfigureOverheadLabel();
             }
 
-            if (gm != null)
+            bool shouldShowLabel = (gm != null && gm.IsPhase2Active && !rescued);
+            if (overheadText.gameObject.activeSelf != shouldShowLabel)
             {
-                if (gm.requireUpperFireExtinguishedForRescue && !gm.IsUpperFireExtinguished)
+                overheadText.gameObject.SetActive(shouldShowLabel);
+            }
+
+            if (shouldShowLabel)
+            {
+                if (gm.requireUpperFireExtinguishedForRescue && !gm.AreAllUpperFiresExtinguished)
                 {
-                    overheadText.text = "<b>Mahsur Kalan Çalışan</b>\n<color=#FFD54F><size=78%>Önce mutfaktaki sıvı/yağ yangınını uygun tüple söndür</size></color>";
+                    gm.GetUpperFiresProgress(out int ext, out int tot);
+                    overheadText.text = $"<b>Mahsur Kalan Çalışan</b>\n<color=#FFD54F><size=78%>Önce üst kattaki tüm yangınları söndür ({ext} / {tot})</size></color>";
                 }
                 else
                 {
                     overheadText.text = "<color=#4CFF88><b>Mahsur Kalan Çalışan</b></color>\n<size=78%>Kurtarmak için yanına yaklaş</size>";
                 }
+
+                if (cam != null)
+                {
+                    Vector3 lookDir = overheadText.transform.position - cam.transform.position;
+                    if (lookDir.sqrMagnitude > 0.001f)
+                        overheadText.transform.rotation = Quaternion.LookRotation(lookDir);
+                }
             }
         }
 
-        Camera cam = Camera.main;
         if (cam != null)
         {
             Vector3 camPos = cam.transform.position;
@@ -105,7 +125,7 @@ public class TrappedWorkerTrigger : MonoBehaviour
             {
                 if (gm != null)
                 {
-                    bool blockedByFire = gm.requireUpperFireExtinguishedForRescue && !gm.IsUpperFireExtinguished;
+                    bool blockedByFire = gm.requireUpperFireExtinguishedForRescue && !gm.AreAllUpperFiresExtinguished;
                     if (!blockedByFire)
                     {
                         gm.TryRescueWorker();
@@ -116,14 +136,6 @@ public class TrappedWorkerTrigger : MonoBehaviour
                         gm.TryRescueWorker();
                     }
                 }
-            }
-
-            // Tam 3 boyutlu olarak VR kameraya dönük kal
-            if (overheadText != null)
-            {
-                Vector3 lookDir = overheadText.transform.position - camPos;
-                if (lookDir.sqrMagnitude > 0.001f)
-                    overheadText.transform.rotation = Quaternion.LookRotation(lookDir);
             }
         }
     }
@@ -164,10 +176,97 @@ public class TrappedWorkerTrigger : MonoBehaviour
         rescued = true;
         if (overheadText != null)
         {
+            overheadText.gameObject.SetActive(true);
             overheadText.text = "Çalışan Kurtarıldı";
             overheadText.color = Color.green;
         }
-        Invoke(nameof(HideWorker), 1.5f);
+        StartCoroutine(FadeOutAndHideCoroutine(1.5f));
+    }
+
+    private IEnumerator FadeOutAndHideCoroutine(float duration)
+    {
+        Renderer[] allRenderers = GetComponentsInChildren<Renderer>(true);
+        var entries = new List<(Material mat, Color baseColor)>();
+        Renderer overheadRenderer = overheadText != null ? overheadText.GetComponent<Renderer>() : null;
+
+        for (int i = 0; i < allRenderers.Length; i++)
+        {
+            Renderer r = allRenderers[i];
+            if (r == null || r == overheadRenderer) continue;
+
+            Material[] srcMats = r.sharedMaterials;
+            if (srcMats == null || srcMats.Length == 0) continue;
+
+            Material[] replacedMats = new Material[srcMats.Length];
+            for (int m = 0; m < srcMats.Length; m++)
+            {
+                Material src = srcMats[m];
+                Color origColor = Color.white;
+                Texture2D origTex = null;
+
+                if (src != null)
+                {
+                    if (src.HasProperty("_BaseColor"))
+                        origColor = src.GetColor("_BaseColor");
+                    else if (src.HasProperty("_Color"))
+                        origColor = src.color;
+
+                    if (src.HasProperty("_BaseMap"))
+                        origTex = src.GetTexture("_BaseMap") as Texture2D;
+                    else if (src.HasProperty("_MainTex"))
+                        origTex = src.mainTexture as Texture2D;
+                }
+
+                Material fadeMat = RuntimeShaderProvider.CreateUnlitTexturedMaterial(origTex, origColor, false, 3000);
+                replacedMats[m] = fadeMat;
+                fadeMaterials.Add(fadeMat);
+                entries.Add((fadeMat, origColor));
+            }
+            r.sharedMaterials = replacedMats;
+        }
+
+        Color origTextColor = overheadText != null ? overheadText.color : Color.green;
+        float elapsed = 0f;
+        float safeDur = Mathf.Max(0.2f, duration);
+
+        while (elapsed < safeDur)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / safeDur);
+            float alpha = 1f - Mathf.SmoothStep(0f, 1f, t);
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Material mat = entries[i].mat;
+                if (mat == null) continue;
+                Color c = entries[i].baseColor;
+                c.a *= alpha;
+                mat.color = c;
+                if (mat.HasProperty("_BaseColor"))
+                    mat.SetColor("_BaseColor", c);
+            }
+
+            if (overheadText != null)
+            {
+                Color tc = origTextColor;
+                tc.a = alpha;
+                overheadText.color = tc;
+            }
+
+            yield return null;
+        }
+
+        HideWorker();
+    }
+
+    private void OnDestroy()
+    {
+        for (int i = 0; i < fadeMaterials.Count; i++)
+        {
+            if (fadeMaterials[i] != null)
+                Destroy(fadeMaterials[i]);
+        }
+        fadeMaterials.Clear();
     }
 
     private void HideWorker()

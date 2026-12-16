@@ -1,0 +1,364 @@
+================================================================================
+KOD KIRMIZI: ATÖLYE — SUNUM KONUŞMA METNİ VE TEKNİK REFERANS REHBERİ
+Hedef Süre: ~15–20 Dakika (11 Slayt) | Platform: Meta Quest 3 (Kablosuz VR)
+================================================================================
+
+KULLANIM NOTU:
+- Bu metin ezberlenecek bir metin değildir; her slaytın altında "Ne Anlatacağım"
+  (doğaçlama akış) ve "Teknik Arka Plan / Soru Gelirse" bölümleri yer alır.
+- Slaytlar bilerek sade tutulmuştur; teknik terim ve yazılım detayları yalnızca
+  senin konuşman ve hoca soruları içindir.
+- Eğer süre 15 dakikayla kesin sınırlı olursa Slayt 7 (Eğlence modülleri) ve
+  Slayt 9 (Optimizasyon detayları) üzerindeki örnekleri 1'er dakika kısaltabilirsin.
+
+--------------------------------------------------------------------------------
+SLAYT 1 — KAPAK: KOD KIRMIZI: ATÖLYE (~1 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Kod Kırmızı: Atölye
+  Meta Quest 3 için Kablosuz VR İSG ve Yangın Müdahale Simülasyonu
+
+[Doğaçlama Konuşma Akışı]:
+- "Merhaba hocam, arkadaşlar. Bugün dönem boyunca geliştirdiğimiz 'Kod Kırmızı: Atölye'
+  projesini anlatacağız."
+- "Özetle yaptığımız şey; gerçek hayatta hem çok tehlikeli hem de maliyetli olan
+  fabrika yangını ve tahliye müdahalesini, tamamen kablosuz çalışan bir Meta Quest 3
+  sanal gerçeklik eğitim simülasyonuna dönüştürmek."
+- "Buradaki temel fark, kullanıcının sadece izlemesi değil; bizzat atölyenin içinde
+  yürüyüp yanlış karar verdiğinde bunun sonucunu görerek ve puanlanarak öğrenmesi."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- Oyun Motoru & Dil: Unity 2022.3.62f3 LTS ve C#.
+- Hedef Donanım: Meta Quest 3 (Android tabanlı bağımsız / standalone APK).
+
+--------------------------------------------------------------------------------
+SLAYT 2 — PROBLEM VE AMAÇ (~1.5 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Neden Bu Projeyi Yaptık? (Klasik İSG Eğitimi vs. VR Simülasyon)
+
+[Doğaçlama Konuşma Akışı]:
+- "Normalde iş yerlerinde verilen İş Sağlığı ve Güvenliği eğitimleri çoğunlukla
+  slayt gösterisi ya da videoyla sınırlı kalıyor. Gerçek fabrika ortamında yangın
+  çıkarıp tatbikat yapmak ise hem tehlikeli hem maliyetli hem de her çalışan için
+  tekrarlanamıyor."
+- "Ayrıca teoride 'elektrik yangınına su veya yanlış köpük sıkılmaz' cümlesini bilmekle,
+  siren çalarken ve etraf duman doluyken doğru tüpü seçip yangının dibine sıkmak çok
+  farklı iki şey."
+- "Bizim amacımız; kullanıcının hata yaptığında gerçek fiziksel tehlike yaşamadan
+  sonucunu gördüğü, kurallara uyup uymadığının ise süre ve puan üzerinden objektif
+  biçimde ölçüldüğü güvenli bir eğitim ortamı kurmak oldu."
+
+--------------------------------------------------------------------------------
+SLAYT 3 — ÇEVİK (AGİLE) SÜREÇ VE PROJE YÖNETİMİ (~2 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Çevik (Agile) Geliştirme Süreci — Trello (34 Done Kart) ve GitHub
+
+[Doğaçlama Konuşma Akışı]:
+- "Projeyi Çevik Yazılım Geliştirme prensipleriyle, 10 haftalık bir yol haritasına
+  bölerek yürüttük. İlk haftalarda temel Quest 3 kurulumunu ve tutma mekaniklerini
+  çözdük, ardından atölye tasarımına, yangın senaryosuna ve optimizasyona geçtik."
+- "Trello panosunda Product Backlog → Sprint Backlog → In Progress → Test → Done
+  akışını takip ettik. Sağda da görüldüğü üzere proje sonunda toplam 34 görev kartını
+  eksiksiz tamamlayıp Done sütununa aldık."
+- "Tüm kod ve sahne değişikliklerini GitHub üzerinden yönettik. İlk başta hesap
+  senkronizasyonu ve görünürlük ayarlarıyla ilgili küçük pürüzler yaşasak da
+  depoyu düzenli commit'lerle public hale getirip ekibin ve hocamızın erişimine açtık."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- Sürüm Kontrolü: Git ve GitHub (Mehmetensarer/KodKirmizi_Atolye, main dalı).
+- Büyük derleme çıktıları (.apk, geçici Library/Temp klasörleri) .gitignore ile
+  hariç tutularak depo temiz tutuldu.
+- Öncelik etiketleri Trello üzerinde "Yüksek Öncelik", "Orta Öncelik", "VR Mekanik &
+  Yazılım", "Level Design" ve "Assets" şeklinde ayrıldı.
+
+--------------------------------------------------------------------------------
+SLAYT 4 — ATÖLYE TASARIMI VE 4 AŞAMALI SENARYO AKIŞI (~2.5 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Atölye Ortamı ve Senaryo Akışı (1. Rutin İş -> 2. Kriz -> 3. Kurtarma -> 4. Tahliye)
+
+[Doğaçlama Konuşma Akışı]:
+- "Senaryoyu tasarlarken kullanıcıyı doğrudan alevlerin içinde başlatmak istemedik.
+  Gerçek bir iş günü gibi başlasın istedik."
+- "1. Aşama — Rutin İş: Oyuncu depoda normal görevini yapıyor; belirli kutuları
+  alıp teslim alanına taşıyor."
+- "2. Aşama — Beklenmedik Kriz: İşini bitirip koridor kapısına yöneldiği anda bir
+  patlama oluyor, duman yayılıyor, alarmlar ve siren devreye giriyor ve ilk yangın
+  çıkıyor."
+- "3. Aşama — Üst Kat ve Kurtarma: İlk yangını söndürdükten sonra üst kata çıkarken
+  yolda ve mutfak bölümünde yeni yangınlar çıkıyor. Üst katta mahsur kalmış bir
+  çalışanımız var; ancak yangınları söndürmeden onu kurtaramıyoruz."
+- "4. Aşama — Elektrik Yangını ve Çıkış: Sonrasında kritik verilerin bulunduğu
+  flash diski almamız gerekiyor. Odanın kapısında elektrik kaynaklı özel bir yangın
+  çıkıyor; onu da söndürüp flash diski alarak ana çıkış kapısından dış bahçeye
+  çıktığımızda tahliye tamamlanıyor."
+- "Seviye tasarımında ayrıca kapı eşiklerine ve dış bahçeye görünmez fiziksel
+  sınırlar (collider) ekledik; böylece oyuncu duvarların veya kapıların arkasına
+  geçemiyor."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- Merkezi Durum Yönetimi: ISGGameManager.cs tüm senaryo aşamalarını, can değerini,
+  ceza sayaçlarını ve görev geçişlerini tek merkezden yönetiyor.
+- Tetikleyiciler (Triggers): Kapı geçişi ve patlama tetiklemesi (DoorwayTrigger.cs),
+  kutu bırakma alanı (MissionTrigger.cs), çalışan kurtarma (TrappedWorkerTrigger.cs),
+  flash disk alma (UsbFlashItem.cs) ve bahçe çıkışı (CourtyardExitTrigger.cs)
+  Unity'nin Collider + OnTriggerEnter/Stay mekanizmasıyla çalışıyor.
+- Başlangıç kamera açısı ve kullanıcı başlangıç noktası VR oturumuna göre
+  düzeltildi; erken aşamada görev görünmeyen objelerin üzerindeki yazılar da temizlendi.
+
+--------------------------------------------------------------------------------
+SLAYT 5 — İSG KURALLARI VE YANGIN MÜDAHALE MEKANİĞİ (~2.5 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Yangın Sınıfları, Doğru Tüp Seçimi ve İSG Kuralları
+
+[Doğaçlama Konuşma Akışı]:
+- "Buradaki eğitim kısmı doğrudan gerçek yangın güvenliği kurallarına dayanıyor.
+  Sahada üç farklı renkte yangın tüpümüz var ve her tüpün üzerinde hangi yangın
+  türüyle ilgili olduğu yazıyor:"
+  * "Kırmızı Tüp: Katı ve genel fabrika yangını (ilk çıkış yangını)."
+  * "Sarı Tüp: Mutfak ve yağ/özel bölge yangınları (üst kat ve yol yangınları)."
+  * "Siyah Tüp (CO2): Ofis kapısındaki elektrik yangını."
+- "Eğer kullanıcı panikle yanlış tüpü alıp sıkarsa yangın sönmüyor; aksine fiziksel
+  reaksiyonla patlama veya alev yayılması oluyor, canı azalıyor ve İSG puanından
+  ceza kesiliyor."
+- "İkinci kritik kural 'Yangının Dibine Sıkma': Gerçek hayatta da köpük alevin
+  tepesine değil, kaynağın tabanına sıkılır. Bizim sistemde de tüpü yukarı tutarsanız
+  uyarı veriyor ve puandan düşüyor."
+- "Üçüncü kritik kural 'Önce İnsan Hayatı': Üst kattaki 3 yangının tamamı
+  sönmeden çalışanı kurtaramıyorsunuz. Çalışan kurtarılınca yumuşak şekilde
+  saydamlaşarak (opacity fade-out) sahneden güvenli şekilde tahliye ediliyor.
+  İnsan kurtarılmadan ise flash disk görevine izin verilmiyor."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- Yangın Sistemi: ExtinguishableFire.cs her yangının sınıfını (kırmızı/sarı/siyah),
+  can/yayılma durumunu ve etrafındaki alev parçacıklarını yönetiyor.
+- Köpük Püskürtme & Nişan Kontrolü: FoamSprayer.cs köpük partiküllerinin hızını ve
+  görünür büyüklüğünü artırılmış parametrelerle üretiyor; püskürtme açısını ve hedef
+  yüksekliğini raycast/küresel çarpışma ile kontrol ederek alevin tabanına sıkılıp
+  sıkılmadığını doğruluyor.
+- Can & Hasar Sistemi: Oyuncu ateşe çok yaklaşırsa veya yanlış tüp seçerse canı
+  azalıyor; can sıfırlanınca görev başarısız ekranı çıkıyor ve elde kalan tüp/köpük
+  otomatik durduruluyor.
+
+--------------------------------------------------------------------------------
+SLAYT 6 — VR KONTROLLER, KONFOR, SES VE HAPTİK GERİ BİLDİRİM (~2 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Ergonomik VR Kontroller, Konfor ve Duyusal Geri Bildirim (Ses & Haptik)
+
+[Doğaçlama Konuşma Akışı]:
+- "VR geliştirmede en zor konulardan biri kontrol hissi ve mide bulantısıdır. İlk
+  başta kullanıcı elinde tüp tutarken sağ joystick tüpü döndürdüğü için etrafa
+  bakamıyordu. Bunu Minecraft'ta kılıç tutma mantığına çevirdik: Tüp artık elin
+  önünde doğal ve sabit bir açıyla duruyor; sol joystickle gezerken sağ joystickle
+  rahatça etrafa bakabiliyorsunuz."
+- "İşaret parmağındaki tetik (trigger) tuşuyla köpük sıkılıyor, başparmak A tuşu
+  sadece zıplama için ayrıldı (havada sınırsız zıplama kapatıldı). Tüpü veya
+  kutuyu bırakma alanına yakın değilken alma tuşuna tekrar basarak önümüze yere
+  koyabiliyoruz; Sol Y tuşuyla da oyunun herhangi bir anında anında yeniden
+  başlatabiliyoruz."
+- "Hocamız ilk testte VR hareketinin biraz mide bulandırıcı olduğunu belirtmişti.
+  Bunun üzerine dönüşü pürüzsüz moddan kademeli dönüşe aldık ve hareket/dönüş
+  esnasında kenarları hafif karartan konfor tünellemesini (vignette) devreye
+  soktuk."
+- "Yönlendirmede aşağı bakma zorunluluğunu kaldırmak için sabit görev ekranını üst
+  göz hizasına taşıdık, metinleri kısalttık ve tüm görev hedeflerine daha alçak
+  konumlu, yanıp sönen 3D yön okları ekledik."
+- "[HAPTİK GERİ BİLDİRİM KISMI — Hocanın İstediği Özel Bölüm]:
+  Kullanıcının sadece görerek ve duyarak değil, dokunsal olarak da tepki alması
+  için Quest 3 kontrolcülerine haptik geri bildirim (titreşim) ekledik. Patlama
+  anında yüksek şiddette uzun bir darbe titreşimi, yanlış tüp veya yüksek nişan
+  uyarısında kısa uyarı titreşimi veriyoruz. Çalışan kurtarma, flash disk alma,
+  basket atma veya çalışanlara beşlik çakma anlarında ise yumuşak onay titreşimi
+  gönderiyoruz."
+- "Son olarak yürüme hızıyla senkron çalışan gerçekçi adım sesleri (hızı ve adım
+  sesi son testten sonra 1.5x artırıldı) ve doğrudan VR gözlüğün hoparlöründen
+  net duyulan 3D/2D ses miksajı ayarlandı."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- XR Altyapısı: OpenXR Plugin (1.14.3), XR Plug-in Management (4.5.1),
+  XR Interaction Toolkit (3.1.2) ve Unity New Input System (1.14.0).
+- Mide Bulantısı Önleme: Tunneling Vignette (çevresel görüş daraltma) + Snap Turn
+  (kademeli dönüş) + ActionBasedContinuousMoveProvider üzerinde hız ayarı (5.7f).
+- Haptik Geri Bildirim API: UnityEngine.XR.InputDevice.SendHapticImpulse. Proje
+  içinde ISGGameManager.SendHapticBoth(şiddet, süre) yardımcı metodu üzerinden sol
+  ve sağ kontrolcüye olay önemine göre farklı genlik (0-1 arası) ve sürelerde
+  titreşim gönderiliyor.
+- Ses Sistemi: VrFootstepAudio.cs hareket hızına göre adım sesi tetikler; 2D kritik
+  uyarı/patlama sesleri spatialBlend = 0f ile gözlüğe net verilirken, çevre sesleri
+  3D ses olarak çalışır.
+
+--------------------------------------------------------------------------------
+SLAYT 7 — CANLI FABRİKA ATMOSFERİ VE ETKİLEŞİMLİ AKTİVİTELER (~2 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Yaşayan Fabrika Ortamı ve Etkileşimli Detaylar
+
+[Doğaçlama Konuşma Akışı]:
+- "Fabrika ortamı boş bir kutu gibi durmasın diye atölyede serbestçe dolaşan 12
+  çalışan NPC ekledik; her birinin kafasının üzerinde Türkçe ismi ve görevi
+  yazıyor (örneğin Usta, Bakım Ekibi, Teknisyen)."
+- "Bu sadece süs değil; ilk yangın çıktığı anda tüm çalışanlar panikle dışarı
+  doğru koşarak tahliye oluyor. Böylece kullanıcı acil durum atmosferini çevresiyle
+  birlikte hissediyor."
+- "VR'ın fizik ve etkileşim imkanlarını göstermek ve projeye eğlence katmak için
+  ana senaryoyu bozmayan birkaç sürpriz etkileşim daha koyduk:"
+  * "Çalışanların yanına gidip elinizi uzatınca size el sallıyor veya beşlik
+    çakabiliyorsunuz (ses, partikül ve haptik tepkili)."
+  * "Atölyede üzerinde hiç yazı olmayan büyük kırmızı bir buton var; meraktan
+    gidip basan olursa ortam bir anda disko ışıklarına dönüyor, müzik çalıyor ve
+    çalışanlar etrafınızda daire oluşturup dans etmeye başlıyor."
+  * "Ayrıca basketbol potası ve canlı skorbord ekledik; raftan aldığınız toplar
+    2'lik/3'lük ve seri (combo) hesaplıyor, fırlattıktan 10 saniye sonra yok olup
+    rafta yenileniyor. Hatta küçük bir gerçekçilik detayı olarak basket topunu aktif
+    alevlerin içine atarsanız top patlama efekti ve sesiyle patlıyor."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- NPC Davranışları: FactoryWorkerNpc.cs (Devriye, Beşlik Çakma, Disko Dansı ve
+  Yangın Tahliye Koşusu durumları).
+- Sıfır Ekstra Asset Maliyeti: Disko butonu, konfeti, basketbol potası, file
+  efekti, LED skorbord ve ses efektleri (swish, bounce, high-five, patlama)
+  dışarıdan ek 3D model/ses paketi indirmeden tamamen C# kodunda prosedürel
+  geometri ve prosedürel AudioClip sentezi ile FactoryFunManager.cs ve
+  FactoryBasketball.cs tarafından üretildi.
+
+--------------------------------------------------------------------------------
+SLAYT 8 — TEST, GERİ BİLDİRİM VE İTERATİF GELİŞTİRME (~2 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Geri Bildirim Döngüsü (Hoca Testi + Quest 3 Canlı Test İyileştirmeleri)
+
+[Doğaçlama Konuşma Akışı]:
+- "Geliştirme boyunca 'yaptık bitti' demedik, iki büyük test ve düzeltme turu
+  geçirdik:"
+- "1. İterasyon — Hoca Değerlendirmesi:"
+  * "Hocamız VR'da test ettiğinde konfor (mide bulantısı), okların yüksekliği,
+    görev ekranının aşağıda kalması ve item'ı yere bırakabilme konularında geri
+    bildirim verdi."
+  * "Hemen hepsini güncelledik: Konfor ayarlarını açtık, HUD'ı yukarı çektik,
+    yanıp sönen alçak yön okları ve adım adım yangın kontrolü getirdik."
+- "2. İterasyon — Kablosuz Quest 3 Canlı Testi:"
+  * "Projeyi gözlüğe APK olarak yükleyip kablosuz denediğimizde ise ancak sahada
+    oynarken fark edilen ince hataları yakaladık ve düzelttik:"
+    - "Hata yapıp patlama olunca eldeki tüpün köpük sıkmaya devam etmesi kapatıldı."
+    - "Oyun bitiş ekranı geldiğinde eldeki her nesnenin otomatik bırakılması sağlandı."
+    - "Yürüme hızı ve adım sesi 1.5 katına çıkarıldı, sınırsız zıplama kapatıldı."
+    - "Kurtarılan çalışanın opacity azalarak kaybolması ve bitiş ekranının tamamen
+      yenilenmesi bu turda yapıldı."
+
+--------------------------------------------------------------------------------
+SLAYT 9 — KABLOSUZ META QUEST 3 GEÇİŞİ VE OPTİMİZASYON (~2 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Kablosuz Çalışma (Standalone APK) ve Performans Optimizasyonları
+
+[Doğaçlama Konuşma Akışı]:
+- "Başlangıçta bilgisayara kablo ile bağlı test ediyorduk; final sürümde projeyi
+  doğrudan Meta Quest 3 içine kurulan ve bilgisayardan bağımsız kablosuz çalışan
+  bir Android APK'ya dönüştürdük."
+- "PC'den mobil VR gözlüğe geçerken iki büyük teknik engel çözdük:"
+  1. "Görüntü / Shader Sorunu: PC'de normal görünen prosedürel nesneler Android
+     build alındığında Unity'nin kullanılmadığını sandığı shader'ları temizlemesi
+     yüzünden pembe (magenta) çıkabiliyordu. Bunun için kritik URP şablon
+     materyallerini koruyan özel bir yardımcı yapı yazdık."
+  2. "Performans (FPS) Bütçesi: Mobil VR'da baş dönmesini engellemek için kare
+     hızının düşmemesi şart. Bu yüzden mobil cihazda gereksiz seyirci kamerasını
+     kapattık, doku ve ses bellek sıkıştırmalarını Android'e göre ayarladık,
+     göz kenarı çözünürlüğünü düşüren foveated rendering'i aktif ettik."
+- "Ayrıca gözlüğe geçmeden önce Unity içinde tüm ayarları tek tıkla doğrulayan bir
+  kontrol aracı da ekledik."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- Grafik Pipeline: Universal Render Pipeline — URP (14.0.12); Android doku
+  sıkıştırması ASTC, paket sıkıştırma LZ4; paket kimliği com.kodkirmizi.atolye.
+- OpenXR Optimizasyonları: SRP Foveated Rendering + Symmetric Projection.
+- Bellek & CPU Optimizasyonu: Android'de IsStandaloneMobileVr kontrolüyle PC
+  seyirci kamerası ve AudioSettings.Reset devre dışı; fizik sorgularında Garbage
+  Collection (GC) takılmasını önleyen Physics.RaycastNonAlloc ve
+  Physics.OverlapSphereNonAlloc kullanımı; kulaklık çıkarılınca OnApplicationPause
+  ve OnApplicationFocus ile otomatik duraklatma.
+- Shader Koruması: Resources/RuntimeShaders altındaki 5 şablon materyal ve
+  RuntimeShaderProvider.cs.
+- Editör Aracı: Assets/Editor/Quest3BuildTool.cs.
+
+--------------------------------------------------------------------------------
+SLAYT 10 — İSG PERFORMANS KARNESİ VE KALICI REKOR SİSTEMİ (~1.5 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  100 Üzerinden İSG Değerlendirmesi ve Kalıcı Rekorlar
+
+[Doğaçlama Konuşma Akışı]:
+- "Eğitimin sonunda oyuncuya sadece 'Bitti' yazısı değil, koyu temalı modern bir
+  İSG Performans Karnesi gösteriyoruz."
+- "Puanlama 100 üzerinden üç somut İSG kriterine göre hesaplanıyor: Doğru Tüp
+  Seçimi (40 puan), Yangının Dibine Sıkma Tekniği (30 puan) ve Önce İnsan Hayatı
+  (30 puan). Buna ek olarak kalan can, tahliye süresi, flash disk durumu ve
+  atılan basket sayısı da ekranda yer alıyor."
+- "En son eklediğimiz özellikle birlikte bu sistem kalıcı hale geldi: Gözlüğü
+  kapatıp açsanız bile 'En Hızlı Tahliye Süresi', 'En Yüksek İSG Puanı' ve
+  'En Yüksek Basketbol Rekoru' cihazda saklanıyor. Kendi rekorunuzu kırdığınızda
+  ekranda altın renkli 'YENİ REKOR' etiketi çıkıyor."
+
+[Teknik Arka Plan / Soru Gelirse]:
+- Arayüz Teknolojisi: TextMeshPro (3.0.9) ile World-Space (dünya uzayı) 3D UI.
+- Kalıcı Kayıt Mekanizması: Unity PlayerPrefs API'si. Kaydedilen anahtarlar:
+  KK_BestEvacTimeSeconds, KK_BestIsgScore, KK_BestBasketScore ve
+  KK_BestBasketCount. Yalnızca görev başarıyla bitirildiğinde İSG puan ve tahliye
+  süresi rekoru güncellenir; başarısız turlar rekor olarak sayılmaz.
+- Derleme Doğrulaması: Son sürümde PC, Android ve Editor hedeflerinde 3 aşamalı
+  Roslyn C# derleme testi (ExitCode=0) geçildi.
+
+--------------------------------------------------------------------------------
+SLAYT 11 — KAPANIŞ VE SORU-CEVAP (~1 Dakika)
+--------------------------------------------------------------------------------
+[Slaytta Yazan]:
+  Özet — Kod Kırmızı: Atölye
+  Güvenli, Ölçülebilir, Kablosuz VR İSG Simülasyonu
+  GitHub: github.com/Mehmetensarer/KodKirmizi_Atolye
+  Sorularınız?
+
+[Doğaçlama Konuşma Akışı]:
+- "Toparlamak gerekirse; 10 haftalık çevik süreç sonunda sadece teorik bir prototip
+  değil, Meta Quest 3 üzerinde kablosuz çalışabilen, haptik ve sesli geri
+  bildirimli, puanlama ve rekor sistemine sahip, defalarca test edilip
+  iyileştirilmiş eksiksiz bir İSG VR eğitimi ortaya çıkardık."
+- "Projenin kaynak kodlarına GitHub depomuzdan ulaşabilirsiniz. Dinlediğiniz için
+  teşekkür ederiz, sorularınız varsa alabiliriz."
+
+================================================================================
+HOCA SORARSA — HIZLI TEKNİK KOPYA KAĞIDI (TEK CÜMLELİK NET CEVAPLAR)
+================================================================================
+
+1. "Hangi VR SDK'sını ve kütüphanelerini kullandınız?"
+   -> Platform bağımsız resmi standart olan Unity OpenXR (1.14.3) ve XR
+      Interaction Toolkit (3.1.2) + New Input System (1.14.0) kullandık.
+
+2. "VR'da mide bulantısını nasıl çözdünüz?"
+   -> Çevresel görüşü daraltan Tunneling Vignette, pürüzsüz dönme yerine
+      kademeli Snap Turn, gereksiz hava zıplamasının kapatılması ve mobil
+      performansı sabit tutan URP + SRP Foveation ayarlarıyla çözdük.
+
+3. "Haptik geri bildirimi nasıl yaptınız?"
+   -> UnityEngine.XR.InputDevice.SendHapticImpulse API'sini merkezi
+      SendHapticBoth fonksiyonuna bağladık; patlama/uyarı anlarında sert ve uzun,
+      kurtarma/toplama/beşlik çakma anlarında hafif onay titreşimi verdik.
+
+4. "Kablosuz Android (Quest 3) sürümünde en büyük zorluk neydi?"
+   -> Dinamik/prosedürel objelerin Android build'de pembe (eksik shader) çıkması
+      ve mobil FPS bütçesiydi; bunu Resources şablonlu RuntimeShaderProvider,
+      NonAlloc fizik sorguları ve ASTC/ses sıkıştırmalarıyla çözdük.
+
+5. "Rekor ve puan verileri nerede tutuluyor, sunucu var mı?"
+   -> Tamamen offline/kablosuz çalışması için veriler cihazın kendi belleğinde
+      Unity PlayerPrefs API'siyle (KK_BestEvacTimeSeconds, KK_BestIsgScore,
+      KK_BestBasketScore, KK_BestBasketCount) yerel olarak saklanıyor.
+
+6. "Kod mimarisi nasıl kurgulandı?"
+   -> Senaryo durumu ISGGameManager, yangınlar ExtinguishableFire, köpük ve tutma
+      FoamSprayer, çalışan NPC'ler FactoryWorkerNpc, eğlence ve basketbol modülü
+      FactoryFunManager & FactoryBasketball, shader koruması RuntimeShaderProvider,
+      tetikleyiciler ise ayrı bileşen scriptleri halinde modüler tasarlandı.
+================================================================================

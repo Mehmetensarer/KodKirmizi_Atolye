@@ -10,9 +10,9 @@ public class VrFootstepAudio : MonoBehaviour
     [Tooltip("Yürüme / adım sesi klibi (Örn: Assets/SciFi Warehouse Kit/Demo/Audio/SFX/footstep.wav)")]
     public AudioClip footstepClip;
 
-    [Tooltip("Adım sesi seviyesi (0 - 1)")]
-    [Range(0f, 1f)]
-    public float stepVolume = 0.85f;
+    [Tooltip("Adım sesi seviyesi (1.5x artırılmış seviye)")]
+    [Range(0f, 2f)]
+    public float stepVolume = 1.30f;
 
     [Tooltip("Kaç metre yüründüğünde bir adım sesi çalacağı")]
     public float stepDistance = 0.65f;
@@ -24,6 +24,7 @@ public class VrFootstepAudio : MonoBehaviour
     public float minFrameDelta = 0.004f;
 
     private AudioSource audioSource;
+    private AudioClip boostedFootstepClip;
     private Vector3 lastHorizontalPos;
     private float accumulatedDistance = 0f;
     private bool initialized = false;
@@ -39,13 +40,71 @@ public class VrFootstepAudio : MonoBehaviour
         audioSource.loop = false;
         audioSource.mute = false;
         audioSource.spatialBlend = 0f; // Oyuncunun kendi adımları 2D stereo
-        if (stepVolume < 0.85f)
-            stepVolume = 0.85f;
+        audioSource.volume = 1.0f;
+        if (stepVolume < 1.25f)
+            stepVolume = 1.30f;
+
+        if (footstepClip != null)
+        {
+            boostedFootstepClip = BuildBoostedClip(footstepClip, 1.5f);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (boostedFootstepClip != null)
+        {
+            Destroy(boostedFootstepClip);
+            boostedFootstepClip = null;
+        }
+    }
+
+    private static AudioClip BuildBoostedClip(AudioClip sourceClip, float gain)
+    {
+        if (sourceClip == null) return null;
+
+        try
+        {
+            if (sourceClip.loadState != AudioDataLoadState.Loaded)
+            {
+                sourceClip.LoadAudioData();
+            }
+
+            int totalSamples = sourceClip.samples * sourceClip.channels;
+            if (totalSamples <= 0) return null;
+
+            float[] data = new float[totalSamples];
+            if (!sourceClip.GetData(data, 0)) return null;
+
+            for (int i = 0; i < data.Length; i++)
+            {
+                float amplified = data[i] * gain;
+                if (amplified > 0.85f || amplified < -0.85f)
+                {
+                    amplified = (float)System.Math.Tanh(amplified);
+                }
+                data[i] = Mathf.Clamp(amplified, -0.98f, 0.98f);
+            }
+
+            AudioClip boosted = AudioClip.Create(
+                sourceClip.name + "_Boosted1_5x",
+                sourceClip.samples,
+                sourceClip.channels,
+                sourceClip.frequency,
+                false);
+            boosted.SetData(data, 0);
+            return boosted;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void Update()
     {
-        if (footstepClip == null) return;
+        AudioClip clipToPlay = boostedFootstepClip != null ? boostedFootstepClip : footstepClip;
+        if (clipToPlay == null) return;
 
         Transform tracked = Camera.main != null ? Camera.main.transform : transform;
         Vector3 currentHoriz = new Vector3(tracked.position.x, 0f, tracked.position.z);
@@ -78,7 +137,7 @@ public class VrFootstepAudio : MonoBehaviour
             {
                 accumulatedDistance = 0f;
                 audioSource.pitch = Random.Range(0.92f, 1.08f);
-                audioSource.PlayOneShot(footstepClip, stepVolume);
+                audioSource.PlayOneShot(clipToPlay, Mathf.Clamp01(stepVolume));
             }
         }
         else

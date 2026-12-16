@@ -43,6 +43,8 @@ public class MissionTrigger : MonoBehaviour
     private bool prevAnyGrip = false;
     private bool prevAnyTrigger = false;
     private bool prevLeftX = false;
+    private float nextCarryActionTime = 0f;
+    private static readonly RaycastHit[] BoxCastBuffer = new RaycastHit[24];
 
     public bool IsReadyForExplosion => readyForExplosion;
     public bool IsExploded => isExploded;
@@ -270,9 +272,20 @@ public class MissionTrigger : MonoBehaviour
                 && Vector3.Angle(camForward, blueBoxCenter - camPos) <= 28f;
             bool manualDropPressed = bJust || gripJust || xJust || eJust || (triggerJust && FoamSprayer.CurrentlyEquipped == null);
 
-            if ((playerToBlueHoriz <= 1.85f && heightDiff <= 2.5f) || heldToBlueDist <= 1.35f || (lookingAtBlueBox && manualDropPressed))
+            if ((playerToBlueHoriz <= 1.85f && heightDiff <= 2.5f) || heldToBlueDist <= 1.35f || (lookingAtBlueBox && manualDropPressed && Time.time >= nextCarryActionTime))
             {
                 DeliverMissionBoxToBlueBox(currentlyHeldBox, blueBoxCenter);
+                prevRightB = rightB;
+                prevLeftX = leftX;
+                prevAnyGrip = anyGrip;
+                prevAnyTrigger = anyTrigger;
+                return;
+            }
+
+            bool dropKeyWithoutLookAtTube = (bJust || gripJust || xJust || eJust) && Time.time >= nextCarryActionTime;
+            if (dropKeyWithoutLookAtTube && !FoamSprayer.HasLookedAtTube() && FindLookedAtUndeliveredBox() == null)
+            {
+                DropHeldMissionBoxInFrontOfPlayer(currentlyHeldBox);
                 prevRightB = rightB;
                 prevLeftX = leftX;
                 prevAnyGrip = anyGrip;
@@ -282,7 +295,7 @@ public class MissionTrigger : MonoBehaviour
         }
 
         MissionBoxEntry lookedAtBox = FindLookedAtUndeliveredBox();
-        if (lookedAtBox != null)
+        if (lookedAtBox != null && Time.time >= nextCarryActionTime)
         {
             bool grabPressed = bJust || gripJust || xJust || eJust || (triggerJust && FoamSprayer.CurrentlyEquipped == null);
             if (grabPressed)
@@ -308,18 +321,18 @@ public class MissionTrigger : MonoBehaviour
         MissionBoxEntry bestFromCast = null;
         float bestCastDist = float.MaxValue;
 
-        RaycastHit[] hits = Physics.SphereCastAll(camPos, 0.22f, camForward, 3.8f, ~0, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < hits.Length; i++)
+        int hitCount = Physics.SphereCastNonAlloc(camPos, 0.22f, camForward, BoxCastBuffer, 3.8f, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider col = hits[i].collider;
+            Collider col = BoxCastBuffer[i].collider;
             if (col == null) continue;
 
             MissionBoxEntry entry = FindEntryByCollider(col);
             if (entry != null && !entry.isDelivered && entry != currentlyHeldBox && entry.go.activeInHierarchy)
             {
-                if (hits[i].distance < bestCastDist)
+                if (BoxCastBuffer[i].distance < bestCastDist)
                 {
-                    bestCastDist = hits[i].distance;
+                    bestCastDist = BoxCastBuffer[i].distance;
                     bestFromCast = entry;
                 }
             }
@@ -386,6 +399,7 @@ public class MissionTrigger : MonoBehaviour
         }
 
         currentlyHeldBox = entry;
+        nextCarryActionTime = Time.time + 0.25f;
         SetEntryCollidersEnabled(entry, false);
         ApplyHeldTransform(entry);
 
@@ -395,6 +409,90 @@ public class MissionTrigger : MonoBehaviour
         }
 
         PublishMissionText($"Tüp eline alındı. Mavi kutunun yanına götür ({collectedBarrels.Count} / {totalRequiredBarrels})");
+    }
+
+    public bool IsLookingAtUndeliveredBox()
+    {
+        return FindLookedAtUndeliveredBox() != null;
+    }
+
+    private void DropHeldMissionBoxInFrontOfPlayer(MissionBoxEntry entry)
+    {
+        if (entry == null || entry.go == null) return;
+        if (currentlyHeldBox == entry)
+        {
+            currentlyHeldBox = null;
+        }
+
+        Camera cam = Camera.main;
+        Vector3 dropPos = entry.initialWorldPos;
+        Quaternion dropRot = entry.initialWorldRot;
+
+        if (cam != null)
+        {
+            Vector3 camPos = cam.transform.position;
+            Vector3 flatFwd = cam.transform.forward;
+            flatFwd.y = 0f;
+            if (flatFwd.sqrMagnitude < 0.001f) flatFwd = Vector3.forward;
+            flatFwd.Normalize();
+
+            float dropDist = 0.95f;
+            RaycastHit[] fwdHits = Physics.RaycastAll(new Vector3(camPos.x, camPos.y - 0.15f, camPos.z), flatFwd, 1.25f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < fwdHits.Length; i++)
+            {
+                Collider col = fwdHits[i].collider;
+                if (IsIgnoredPlayerOrBoxCollider(col, entry.go.transform)) continue;
+                if (fwdHits[i].distance < dropDist + 0.35f)
+                {
+                    dropDist = Mathf.Max(0.45f, fwdHits[i].distance - 0.35f);
+                }
+            }
+
+            Vector3 xzTarget = camPos + flatFwd * dropDist;
+            float groundY = camPos.y - 1.55f;
+            float bestDownDist = float.MaxValue;
+            RaycastHit[] downHits = Physics.RaycastAll(new Vector3(xzTarget.x, camPos.y + 0.35f, xzTarget.z), Vector3.down, 4.5f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < downHits.Length; i++)
+            {
+                Collider col = downHits[i].collider;
+                if (IsIgnoredPlayerOrBoxCollider(col, entry.go.transform)) continue;
+                if (downHits[i].point.y > camPos.y + 0.15f) continue;
+                if (downHits[i].distance < bestDownDist)
+                {
+                    bestDownDist = downHits[i].distance;
+                    groundY = downHits[i].point.y;
+                }
+            }
+
+            dropPos = new Vector3(xzTarget.x, groundY + 0.12f, xzTarget.z);
+            dropRot = Quaternion.Euler(0f, cam.transform.eulerAngles.y + 105f, 0f);
+        }
+
+        Transform t = entry.go.transform;
+        t.SetParent(entry.initialParent, true);
+        t.position = dropPos;
+        t.rotation = dropRot;
+        t.localScale = entry.initialLocalScale;
+
+        SetEntryCollidersEnabled(entry, true);
+        nextCarryActionTime = Time.time + 0.25f;
+
+        if (ISGGameManager.Instance != null)
+        {
+            ISGGameManager.Instance.PlayConfirmSound(0.38f, 0.85f);
+        }
+        PublishMissionText("Kutu yere bırakıldı.");
+    }
+
+    private static bool IsIgnoredPlayerOrBoxCollider(Collider col, Transform selfRoot)
+    {
+        if (col == null) return true;
+        if (selfRoot != null && (col.transform == selfRoot || col.transform.IsChildOf(selfRoot)))
+            return true;
+        if (col.CompareTag("Player") || col.GetComponentInParent<CharacterController>() != null)
+            return true;
+        string n = col.name.ToLowerInvariant();
+        return n.Contains("xr origin") || n.Contains("camera") || n.Contains("player") || n.Contains("hand") || n.Contains("controller");
     }
 
     private void ApplyHeldTransform(MissionBoxEntry entry)
@@ -527,8 +625,14 @@ public class MissionTrigger : MonoBehaviour
             if (collectedBarrels.Count >= explosionThreshold && !readyForExplosion)
             {
                 readyForExplosion = true;
-                string msg = $"<color=#FFD54F>Görev: Üçüncü kutuyu almak için diğer odaya git ({collectedBarrels.Count} / {totalRequiredBarrels})</color>";
-                PublishMissionText(msg);
+                if (ISGGameManager.Instance != null)
+                {
+                    ISGGameManager.Instance.RefreshMissionHud("");
+                }
+                else if (statusText != null)
+                {
+                    statusText.text = $"<color=#FFD54F>Adım 2: Üçüncü kutuyu almak için diğer odaya git ({collectedBarrels.Count} / {totalRequiredBarrels})</color>";
+                }
             }
         }
     }
@@ -586,8 +690,14 @@ public class MissionTrigger : MonoBehaviour
     {
         if (!readyForExplosion && !isExploded)
         {
-            string msg = $"Görev: Kutuları mavi kutuya taşı ({collectedBarrels.Count} / {totalRequiredBarrels})";
-            PublishMissionText(msg);
+            if (ISGGameManager.Instance != null)
+            {
+                ISGGameManager.Instance.RefreshMissionHud("");
+            }
+            else if (statusText != null)
+            {
+                statusText.text = $"Görev: Kutuları mavi kutuya taşı ({collectedBarrels.Count} / {totalRequiredBarrels})";
+            }
         }
     }
 

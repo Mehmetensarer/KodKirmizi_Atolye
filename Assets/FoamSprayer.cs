@@ -60,6 +60,8 @@ public class FoamSprayer : MonoBehaviour
     private static bool prevLeftY = false;
     private static bool triggerConsumedByEquip = false;
     private static float nextSprayHapticTime = 0f;
+    private static float nextInteractAllowedTime = 0f;
+    private static readonly RaycastHit[] TubeCastBuffer = new RaycastHit[24];
 
     private void Awake()
     {
@@ -147,7 +149,8 @@ public class FoamSprayer : MonoBehaviour
         Camera cam = Camera.main;
         if (cam == null) return;
 
-        Vector3 labelPos = initialWorldPos + Vector3.up * 1.18f;
+        Vector3 anchorPos = tubeRoot != null ? tubeRoot.position : initialWorldPos;
+        Vector3 labelPos = anchorPos + Vector3.up * 1.18f;
         float dist = Vector3.Distance(cam.transform.position, labelPos);
         bool shouldShow = dist <= 10.0f;
         if (standLabelRoot.activeSelf != shouldShow)
@@ -240,25 +243,7 @@ public class FoamSprayer : MonoBehaviour
 
     private static Material CreatePanelMaterial(Color color, bool transparent)
     {
-        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Unlit/Color");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-
-        Material mat = new Material(sh);
-        mat.color = color;
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-
-        if (transparent)
-        {
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.renderQueue = 3000;
-        }
-        return mat;
+        return RuntimeShaderProvider.CreateUnlitMaterial(color, transparent);
     }
 
     public void ApplyFoamParticleSettings()
@@ -269,7 +254,7 @@ public class FoamSprayer : MonoBehaviour
         var main = foam.main;
         main.startSpeed = foamStartSpeed;
         main.startSize = new ParticleSystem.MinMaxCurve(foamMinSize, foamMaxSize);
-        main.maxParticles = 2500;
+        main.maxParticles = Application.isMobilePlatform ? 900 : 2500;
 
         var emission = foam.emission;
         emission.enabled = true;
@@ -316,12 +301,123 @@ public class FoamSprayer : MonoBehaviour
         }
 
         UpdateEquippedTransform();
+        nextInteractAllowedTime = Time.time + 0.25f;
 
         if (ISGGameManager.Instance != null)
         {
             ISGGameManager.Instance.PlayConfirmSound(0.45f, 1.1f);
-            ISGGameManager.Instance.RefreshMissionHud($"{GetTurkishTubeName()} eline alındı. Köpük sıkmak için sağ tetik tuşuna basılı tut.");
+            ISGGameManager.Instance.RefreshMissionHud($"{GetTurkishTubeName()} eline alındı. Sıkmak için Sağ Tetik, bırakmak için B/Grip.");
         }
+    }
+
+    public void DropInFrontOfPlayer()
+    {
+        StopSpray();
+        isEquipped = false;
+        if (CurrentlyEquipped == this)
+        {
+            CurrentlyEquipped = null;
+        }
+
+        Camera cam = Camera.main;
+        Vector3 dropPos = initialWorldPos;
+        Quaternion dropRot = initialWorldRot;
+
+        if (cam != null && tubeRoot != null)
+        {
+            Vector3 camPos = cam.transform.position;
+            Vector3 flatFwd = cam.transform.forward;
+            flatFwd.y = 0f;
+            if (flatFwd.sqrMagnitude < 0.001f) flatFwd = Vector3.forward;
+            flatFwd.Normalize();
+
+            float dropDist = 0.95f;
+            RaycastHit[] fwdHits = Physics.RaycastAll(new Vector3(camPos.x, camPos.y - 0.15f, camPos.z), flatFwd, 1.25f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < fwdHits.Length; i++)
+            {
+                Collider col = fwdHits[i].collider;
+                if (IsIgnoredPlayerOrSelfCollider(col, tubeRoot)) continue;
+                if (fwdHits[i].distance < dropDist + 0.35f)
+                {
+                    dropDist = Mathf.Max(0.45f, fwdHits[i].distance - 0.35f);
+                }
+            }
+
+            Vector3 xzTarget = camPos + flatFwd * dropDist;
+            float groundY = camPos.y - 1.55f;
+            float bestDownDist = float.MaxValue;
+            RaycastHit[] downHits = Physics.RaycastAll(new Vector3(xzTarget.x, camPos.y + 0.35f, xzTarget.z), Vector3.down, 4.5f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < downHits.Length; i++)
+            {
+                Collider col = downHits[i].collider;
+                if (IsIgnoredPlayerOrSelfCollider(col, tubeRoot)) continue;
+                if (downHits[i].point.y > camPos.y + 0.15f) continue;
+                if (downHits[i].distance < bestDownDist)
+                {
+                    bestDownDist = downHits[i].distance;
+                    groundY = downHits[i].point.y;
+                }
+            }
+
+            dropPos = new Vector3(xzTarget.x, groundY + 0.01f, xzTarget.z);
+            dropRot = Quaternion.Euler(180f, cam.transform.eulerAngles.y, 0f);
+        }
+
+        if (tubeRoot != null)
+        {
+            tubeRoot.SetParent(initialParent, true);
+            tubeRoot.position = dropPos;
+            tubeRoot.rotation = dropRot;
+            tubeRoot.localScale = initialLocalScale;
+        }
+
+        if (tubeRigidbody != null)
+        {
+            if (!tubeRigidbody.isKinematic)
+            {
+                tubeRigidbody.velocity = Vector3.zero;
+                tubeRigidbody.angularVelocity = Vector3.zero;
+            }
+            tubeRigidbody.isKinematic = true;
+            tubeRigidbody.useGravity = false;
+        }
+
+        if (solidColliders != null)
+        {
+            for (int i = 0; i < solidColliders.Length; i++)
+            {
+                if (solidColliders[i] != null)
+                    solidColliders[i].enabled = true;
+            }
+        }
+
+        nextInteractAllowedTime = Time.time + 0.25f;
+        if (ISGGameManager.Instance != null)
+        {
+            ISGGameManager.Instance.PlayConfirmSound(0.38f, 0.85f);
+            ISGGameManager.Instance.RefreshMissionHud($"{GetTurkishTubeName()} yere bırakıldı.");
+        }
+    }
+
+    private static bool IsIgnoredPlayerOrSelfCollider(Collider col, Transform selfRoot)
+    {
+        if (col == null) return true;
+        if (selfRoot != null && (col.transform == selfRoot || col.transform.IsChildOf(selfRoot)))
+            return true;
+        if (col.CompareTag("Player") || col.GetComponentInParent<CharacterController>() != null)
+            return true;
+        string n = col.name.ToLowerInvariant();
+        return n.Contains("xr origin") || n.Contains("camera") || n.Contains("player") || n.Contains("hand") || n.Contains("controller");
+    }
+
+    public static bool HasLookedAtTube()
+    {
+        return FindLookedAtUnequippedTube() != null;
+    }
+
+    public Vector3 GetWorldPosition()
+    {
+        return tubeRoot != null ? tubeRoot.position : transform.position;
     }
 
     public void UnequipAndReturnToStand()
@@ -384,6 +480,41 @@ public class FoamSprayer : MonoBehaviour
         triggerConsumedByEquip = false;
     }
 
+    public static void StopAndReleaseAllHeld()
+    {
+        for (int i = 0; i < AllSprayers.Count; i++)
+        {
+            FoamSprayer sprayer = AllSprayers[i];
+            if (sprayer != null)
+            {
+                sprayer.StopSpray();
+            }
+        }
+
+        if (CurrentlyEquipped != null)
+        {
+            CurrentlyEquipped.UnequipAndReturnToStand();
+            CurrentlyEquipped = null;
+        }
+
+        triggerConsumedByEquip = false;
+        prevRightTrigger = false;
+    }
+
+    public static void ResetStaticRuntimeState()
+    {
+        AllSprayers.RemoveAll(s => s == null);
+        CurrentlyEquipped = null;
+        prevRightTrigger = false;
+        prevRightB = false;
+        prevAnyGrip = false;
+        prevLeftX = false;
+        prevLeftY = false;
+        triggerConsumedByEquip = false;
+        nextSprayHapticTime = 0f;
+        nextInteractAllowedTime = 0f;
+    }
+
     public static void HandleVrTubeControls()
     {
         UnityEngine.XR.InputDevice rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
@@ -401,14 +532,15 @@ public class FoamSprayer : MonoBehaviour
         Keyboard kb = Keyboard.current;
         Mouse mouse = Mouse.current;
 
-        bool yJustPressed = (leftY && !prevLeftY) || (kb != null && kb.yKey.wasPressedThisFrame);
+        bool tKeyPressed = kb != null && kb.tKey.wasPressedThisFrame;
         bool equipPressed = (rightB && !prevRightB)
             || (anyGrip && !prevAnyGrip)
             || (leftX && !prevLeftX)
             || (kb != null && kb.eKey.wasPressedThisFrame);
         bool triggerJustPressed = rightTrigger && !prevRightTrigger;
 
-        if (yJustPressed)
+        // Y tuşu artık her aşamada anında yeniden başlatma için ayrıldı; tüp sıfırlama masaüstünde T ile kalır
+        if (tKeyPressed)
         {
             ResetAllTubesToStand();
             if (ISGGameManager.Instance != null)
@@ -424,12 +556,22 @@ public class FoamSprayer : MonoBehaviour
 
         FoamSprayer lookedAtTube = FindLookedAtUnequippedTube();
         bool canEquipWithTrigger = (CurrentlyEquipped == null) && triggerJustPressed;
-        if (lookedAtTube != null && (equipPressed || canEquipWithTrigger))
+        bool canInteractNow = Time.time >= nextInteractAllowedTime;
+
+        if (canInteractNow && lookedAtTube != null && (equipPressed || canEquipWithTrigger))
         {
             lookedAtTube.EquipToPlayerHand();
             if (triggerJustPressed)
             {
                 triggerConsumedByEquip = true;
+            }
+        }
+        else if (canInteractNow && equipPressed && CurrentlyEquipped != null && lookedAtTube == null)
+        {
+            bool lookingAtMissionBox = MissionTrigger.ActiveInstance != null && MissionTrigger.ActiveInstance.IsLookingAtUndeliveredBox();
+            if (!lookingAtMissionBox)
+            {
+                CurrentlyEquipped.DropInFrontOfPlayer();
             }
         }
 
@@ -484,18 +626,18 @@ public class FoamSprayer : MonoBehaviour
         FoamSprayer bestFromCast = null;
         float bestCastDist = float.MaxValue;
 
-        RaycastHit[] hits = Physics.SphereCastAll(camPos, 0.22f, camForward, 3.8f, ~0, QueryTriggerInteraction.Collide);
-        for (int i = 0; i < hits.Length; i++)
+        int hitCount = Physics.SphereCastNonAlloc(camPos, 0.22f, camForward, TubeCastBuffer, 3.8f, ~0, QueryTriggerInteraction.Collide);
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider col = hits[i].collider;
+            Collider col = TubeCastBuffer[i].collider;
             if (col == null) continue;
 
             FoamSprayer sprayer = ResolveSprayerFromCollider(col);
             if (sprayer != null && sprayer != CurrentlyEquipped && sprayer.gameObject.activeInHierarchy)
             {
-                if (hits[i].distance < bestCastDist)
+                if (TubeCastBuffer[i].distance < bestCastDist)
                 {
-                    bestCastDist = hits[i].distance;
+                    bestCastDist = TubeCastBuffer[i].distance;
                     bestFromCast = sprayer;
                 }
             }
