@@ -64,6 +64,7 @@ sysinfo.txt
 *.unitypackage.meta
 *.app
 *_BurstDebugInformation_DoNotShip/
+WhatsApp Video*.mp4
 
 # Crashlytics generated file
 crashlytics-build.properties

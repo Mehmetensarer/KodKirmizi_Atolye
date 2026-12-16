@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kod Kırmızı: Atölye — KOÜ VR İSG Simülasyonu</title>
+  <meta name="description" content="Kocaeli Üniversitesi FOİMYO Robotik ve Yapay Zeka 2. Sınıf öğrencileri tarafından geliştirilen Meta Quest 3 tabanlı VR İSG ve yangın müdahale eğitimi.">
+  <link rel="icon" type="image/png" href="media/kou_logo.png">
+  <style>
+    :root {
+      --kou-dark: #05472B;
+      --kou-green: #007A3D;
+      --kou-tint: #EDF4EF;
+      --black: #111513;
+      --bg: #F5F7F5;
+      --surface: #FFFFFF;
+      --border: #D6DFD9;
+      --text: #18201B;
+      --muted: #4E5D54;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 16px;
+    }
+
+    .container {
+      width: min(1060px, 92vw);
+      margin: 0 auto;
+    }
+
+    /* Üst Kurumsal Bant */
+    .topbar {
+      background: var(--black);
+      color: #F2F5F3;
+      border-bottom: 4px solid var(--kou-green);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: inherit;
+    }
+    .brand img {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #fff;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-size: 12.5px;
+      color: #B7C5BC;
+    }
+    nav {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    nav a {
+      color: #E2EAE5;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 4px 2px;
+      border-bottom: 2px solid transparent;
+    }
+    nav a:hover {
+      color: #FFFFFF;
+      border-bottom-color: var(--kou-green);
+    }
+
+    /* Başlık Alanı */
+    .hero {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 36px 0 30px;
+    }
+    .hero-kicker {
+      display: inline-block;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--kou-green);
+      margin-bottom: 8px;
+    }
+    .hero h1 {
+      font-size: clamp(28px, 4vw, 40px);
+      color: var(--black);
+      line-height: 1.15;
+      margin-bottom: 10px;
+    }
+    .hero p {
+      max-width: 780px;
+      color: var(--muted);
+      font-size: 17px;
+      margin-bottom: 18px;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 24px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+    }
+    .meta-item strong { color: var(--kou-dark); }
+
+    /* Bölümler */
+    main { padding: 30px 0 48px; }
+    section { margin-bottom: 34px; }
+    .sec-title {
+      font-size: 21px;
+      color: var(--kou-dark);
+      margin-bottom: 14px;
+      padding-left: 12px;
+      border-left: 4px solid var(--kou-green);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px;
+    }
+    .card.dark-top { border-top: 4px solid var(--black); }
+    .card.green-top { border-top: 4px solid var(--kou-green); }
+
+    /* Video Alanı */
+    .video-wrap {
+      background: var(--black);
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid #26312B;
+    }
+    video {
+      width: 100%;
+      max-height: 540px;
+      display: block;
+      background: #000;
+    }
+    .video-caption {
+      margin-top: 10px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* Izgaralar */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 780px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+
+    h3 {
+      font-size: 16.5px;
+      color: var(--black);
+      margin-bottom: 10px;
+    }
+    ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    li {
+      padding-left: 15px;
+      position: relative;
+      font-size: 14.8px;
+      color: var(--text);
+    }
+    li::before {
+      content: "•";
+      position: absolute;
+      left: 0;
+      color: var(--kou-green);
+      font-weight: 700;
+    }
+
+    /* 4 Aşama Listesi */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 860px) {
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .steps { grid-template-columns: 1fr; }
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 15px;
+    }
+    .step-num {
+      display: inline-block;
+      background: var(--kou-dark);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 3px;
+      margin-bottom: 8px;
+    }
+    .step-card h4 {
+      font-size: 15px;
+      margin-bottom: 6px;
+      color: var(--black);
+    }
+    .step-card p {
+      font-size: 13.8px;
+      color: var(--muted);
+    }
+
+    /* Puan Çubuğu */
+    .score-strip {
+      display: flex;
+      border-radius: 4px;
+      overflow: hidden;
+      margin: 12px 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      text-align: center;
+    }
+    .score-strip div { padding: 7px 6px; }
+    .sc-40 { width: 40%; background: var(--black); }
+    .sc-30a { width: 30%; background: var(--kou-dark); }
+    .sc-30b { width: 30%; background: var(--kou-green); }
+
+    /* Galeri */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 820px) {
+      .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .gallery { grid-template-columns: 1fr; }
+    }
+    figure.shot {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+    }
+    figure.shot img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      display: block;
+      background: #141816;
+    }
+    figure.shot figcaption {
+      padding: 9px 12px;
+      font-size: 13px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+
+    /* Teknik Tablo */
+    table.tech {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      font-size: 14.5px;
+    }
+    table.tech th, table.tech td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    table.tech th {
+      width: 220px;
+      background: var(--kou-tint);
+      color: var(--kou-dark);
+      font-weight: 700;
+    }
+    @media (max-width: 600px) {
+      table.tech th { width: 135px; font-size: 13.5px; }
+      table.tech td { font-size: 13.5px; }
+    }
+    table.tech tr:last-child th, table.tech tr:last-child td { border-bottom: none; }
+
+    .repo-btn {
+      display: inline-block;
+      margin-top: 14px;
+      background: var(--kou-dark);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+      padding: 9px 16px;
+      border-radius: 4px;
+    }
+    .repo-btn:hover { background: var(--kou-green); }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 14, 12, 0.9);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      max-width: 920px;
+      width: 100%;
+      text-align: center;
+    }
+    .lightbox-inner img {
+      max-width: 100%;
+      max-height: 78vh;
+      border-radius: 4px;
+      border: 2px solid #2D3832;
+    }
+    .lightbox-cap {
+      color: #E2EAE5;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+
+    footer {
+      background: var(--black);
+      color: #B7C5BC;
+      border-top: 3px solid var(--kou-green);
+      padding: 20px 0;
+      font-size: 13.5px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#">
+        <img src="media/kou_logo.png" alt="Kocaeli Üniversitesi Logosu">
+        <div>
+          <div class="brand-title">Kocaeli Üniversitesi — FOİMYO</div>
+          <div class="brand-sub">Robotik ve Yapay Zeka • 2. Sınıf Proje Sergisi</div>
+        </div>
+      </a>
+      <nav>
+        <a href="#video">Tanıtım Videosu</a>
+        <a href="#senaryo">Senaryo &amp; İSG</a>
+        <a href="#galeri">Galeri</a>
+        <a href="#teknik">Teknik Bilgiler</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="container">
+      <div class="hero-kicker">VR İş Sağlığı ve Güvenliği Simülasyonu</div>
+      <h1>Kod Kırmızı: Atölye</h1>
+      <p>
+        Gerçek fabrika ortamında uygulanması yüksek risk ve maliyet barındıran yangın müdahale ve
+        tahliye eğitimini, Meta Quest 3 üzerinde tamamen kablosuz çalışan sanal gerçeklik ortamına
+        taşıyan etkileşimli İSG eğitim simülasyonu.
+      </p>
+      <div class="meta-row">
+        <div class="meta-item"><strong>Takım Üyeleri:</strong> Mehmet Ensar Er, Nisa Tekin, Sahra Naici</div>
+        <div class="meta-item"><strong>Hedef Platform:</strong> Meta Quest 3 (Kablosuz Standalone)</div>
+        <div class="meta-item"><strong>Süreç:</strong> 10 Haftalık Çevik Geliştirme (34 Done Kart)</div>
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+
+    <section id="video">
+      <h2 class="sec-title">Oynanış Tanıtım Videosu</h2>
+      <div class="video-wrap">
+        <video controls playsinline preload="metadata" poster="media/video_poster.jpg">
+          <source src="media/kodkirmizi_tanitim.mp4" type="video/mp4">
+          Tarayıcınız HTML5 video oynatmayı desteklemiyor.
+        </video>
+      </div>
+      <p class="video-caption">
+        Meta Quest 3 içinden kaydedilen oynanış özeti: rutin kutu taşıma, ani patlama, 3 farklı yangın
+        sınıfı (Kırmızı / Sarı / Siyah tüp), çalışan kurtarma, 100/100 İSG karnesi, disko butonu ve basketbol.
+      </p>
+    </section>
+
+    <section id="senaryo">
+      <h2 class="sec-title">4 Aşamalı Kriz ve Tahliye Akışı</h2>
+      <div class="steps">
+        <div class="step-card">
+          <span class="step-num">1. Aşama</span>
+          <h4>Rutin İş Günü</h4>
+          <p>Depodaki kutular teslim alanına taşınır. Ortamda 12 isimli fabrika çalışanı serbestçe dolaşır.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">2. Aşama</span>
+          <h4>Beklenmedik Patlama</h4>
+          <p>Koridor çıkışında patlama, yoğun duman ve siren başlar; çalışanlar dışarı koşar, ilk yangın (Kırmızı Tüp) çıkar.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">3. Aşama</span>
+          <h4>Üst Kat &amp; Kurtarma</h4>
+          <p>Yol ve mutfak yangınları (Sarı Tüp) tamamen söndürülmeden üst kattaki mahsur çalışan kurtarılamaz.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">4. Aşama</span>
+          <h4>Elektrik &amp; Tahliye</h4>
+          <p>Ofis kapısındaki elektrik yangını Siyah Tüp ile söndürülür, flash disk alınır ve bahçe çıkışında simülasyon biter.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card dark-top">
+          <h3>İSG Kuralları ve Fiziksel Tepkiler</h3>
+          <ul>
+            <li><strong>Doğru Tüp Seçimi:</strong> Yanlış tüple müdahale yangını söndürmez; patlama, alev yayılması ve can kaybına yol açar.</li>
+            <li><strong>Yangının Dibine Sıkma:</strong> Köpük alevin üstüne değil tabanına sıkılmalıdır; aksi durumda uyarı ve puan cezası uygulanır.</li>
+            <li><strong>Önce İnsan Hayatı:</strong> Çalışan kurtarılınca yumuşak şekilde saydamlaşarak sahneden ayrılır; sonrasında veri alma aşaması açılır.</li>
+          </ul>
+        </div>
+        <div class="card green-top">
+          <h3>100 Puanlık İSG Karnesi &amp; Kalıcı Rekorlar</h3>
+          <div class="score-strip">
+            <div class="sc-40">Doğru Tüp: 40</div>
+            <div class="sc-30a">Dibine Sıkma: 30</div>
+            <div class="sc-30b">İnsan Hayatı: 30</div>
+          </div>
+          <ul>
+            <li>Bitiş panelinde kalan can, tahliye süresi, flash disk ve atılan basket sayısı gösterilir.</li>
+            <li>En hızlı tahliye süresi, en yüksek İSG puanı ve basketbol rekorları cihazda kalıcı olarak saklanır.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="etkilesim">
+      <h2 class="sec-title">VR Konfor, Haptik Geri Bildirim ve Etkileşim</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Kontroller ve Konfor</h3>
+          <ul>
+            <li>Sol joystick yürüme, sağ joystick bakış kontrolü; tüp/kutu tutuşu bakışı bozmaz.</li>
+            <li>Sağ tetik ile püskürtme, A ile tek zıplama, Sol Y ile her aşamada yeniden başlatma.</li>
+            <li>Kademeli dönüş, Tunneling Vignette, üst göz hizası HUD ve yanıp sönen 3D oklar.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Haptik (Titreşim) ve Ses</h3>
+          <ul>
+            <li>Patlama anlarında kontrolcülerde yüksek şiddetli uzun darbe titreşimi.</li>
+            <li>Yanlış tüp ve yüksek nişan uyarılarında kısa ikaz titreşimi.</li>
+            <li>Kurtarma, flash disk, basket ve beşlik çakmada hafif onay titreşimi + hız senkronlu adım sesi.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Yaşayan Fabrika Detayları</h3>
+          <ul>
+            <li>Başlarında Türkçe isim ve görev etiketi yazan 12 çalışan NPC.</li>
+            <li>El uzatıldığında çalışanlarla beşlik çakma / el sallama tepkisi.</li>
+            <li>Kırmızı disko butonu (ışık, müzik, dans) ve 2'lik/3'lük skor tutan basketbol sahası.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="galeri">
+      <h2 class="sec-title">Geliştirme Süreci ve Oyun İçi Kareler</h2>
+      <div class="gallery">
+        <figure class="shot">
+          <img src="media/dev_1.jpg" alt="Meta Quest 3 ile canlı VR testi">
+          <figcaption>Meta Quest 3 gözlük ve kontrolcülerle canlı sahne testi</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/vr_1.jpg" alt="Kırmızı yangın tüpüyle müdahale">
+          <figcaption>İlk patlama sonrası Kırmızı Tüp ile yangına müdahale</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/vr_2.jpg" alt="Koridor kapısı çıkışında ani patlama ve yangın">
+          <figcaption>Koridor kapısı çıkışında ani patlama ve ilk yangın</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/vr_3.jpg" alt="İSG Performans Karnesi VR bitiş ekranı">
+          <figcaption>100 / 100 İSG Performans Karnesi ve kalıcı rekor ekranı</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/vr_4.jpg" alt="Disko butonu ve dans eden çalışanlar">
+          <figcaption>Kırmızı disko butonu sonrası konfeti ve çalışan dansı</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/vr_5.jpg" alt="Prosedürel basketbol sahası">
+          <figcaption>2'lik/3'lük ve seri hesaplayan basketbol sahası</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/dev_2.jpg" alt="Unity Editor raf yangını ve tüp assetleri">
+          <figcaption>Unity Editor üzerinde yangın partikülleri ve tüp tasarımı</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/dev_3.jpg" alt="Üst kat mutfak sahne tasarımı">
+          <figcaption>Üst kat mutfak ve dinlenme bölümü sahne kurulumu</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="media/dev_4.jpg" alt="Depo kutu görevi alanı">
+          <figcaption>Atölye depo katı ve ilk aşama görev alanı</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="teknik">
+      <h2 class="sec-title">Teknik Özet</h2>
+      <table class="tech">
+        <tr><th>Oyun Motoru ve Dil</th><td>Unity 2022.3.62f3 LTS, C#</td></tr>
+        <tr><th>VR ve Giriş Altyapısı</th><td>OpenXR Plugin 1.14.3, XR Plug-in Management 4.5.1, XR Interaction Toolkit 3.1.2, New Input System 1.14.0</td></tr>
+        <tr><th>Grafik ve Arayüz</th><td>Universal Render Pipeline (URP) 14.0.12, TextMeshPro 3.0.9 (World-Space UI)</td></tr>
+        <tr><th>Dağıtım ve Sıkıştırma</th><td>Meta Quest 3 Standalone Android APK (ASTC doku, LZ4 paket, SRP Foveated Rendering)</td></tr>
+        <tr><th>Temel Modüller</th><td>ISGGameManager, ExtinguishableFire, FoamSprayer, FactoryWorkerNpc, FactoryFunManager, RuntimeShaderProvider, PlayerPrefs</td></tr>
+        <tr><th>Haptik ve Performans</th><td>UnityEngine.XR.InputDevice.SendHapticImpulse, Resources shader şablonları, NonAlloc fizik sorguları</td></tr>
+      </table>
+      <a class="repo-btn" href="https://github.com/Mehmetensarer/KodKirmizi_Atolye" target="_blank" rel="noopener">
+        GitHub Kaynak Kod Deposunu Aç
+      </a>
+    </section>
+
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>Kocaeli Üniversitesi — FOİMYO • Robotik ve Yapay Zeka 2. Sınıf</div>
+      <div>Kod Kırmızı: Atölye • 2026</div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+    <div class="lightbox-inner">
+      <img id="lbImg" src="" alt="">
+      <div class="lightbox-cap" id="lbCap"></div>
+    </div>
+  </div>
+
+  <script>
+    const lb = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lbImg');
+    const lbCap = document.getElementById('lbCap');
+
+    document.querySelectorAll('figure.shot').forEach((fig) => {
+      fig.addEventListener('click', () => {
+        const img = fig.querySelector('img');
+        const cap = fig.querySelector('figcaption');
+        lbImg.src = img.src;
+        lbImg.alt = img.alt;
+        lbCap.textContent = cap ? cap.textContent : '';
+        lb.classList.add('open');
+      });
+    });
+
+    lb.addEventListener('click', () => lb.classList.remove('open'));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') lb.classList.remove('open');
+    });
+  </script>
+</body>
+</html>
